@@ -27,6 +27,7 @@ const allowed = [
   { file: "apps/extension/src/video/transcript.ts", line: "if (normalized.startsWith(", reason: "groups subtitle tracks by content language" },
   { file: "apps/extension/src/video/read-youtube-in-page.ts", line: "if (normalized.startsWith(", reason: "groups subtitle tracks by content language" },
   { file: "apps/extension/src/video/read-bilibili-in-page.ts", line: "if (normalized.startsWith(", reason: "groups subtitle tracks by content language" },
+  { file: "packages/shared/src/mobile-slash-menu.ts", line: "words.push(command.pinyin)", reason: "pinyin initials are a typing shortcut that only Chinese labels have" },
 ];
 
 const sourceFiles = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
