@@ -78,6 +78,7 @@ import { PicGoSettingsItem } from "./PicGoSettingsItem";
 import { VoiceMemoSettingsItem } from "./VoiceMemoSettingsItem";
 import { BrandingPreferences } from "./BrandingPreferences";
 import { NoteProseCssEditor } from "./NoteProseCssEditor";
+import { StartupNotebookSettingsItem, type StartupNotebookSettingsProps } from "./StartupNotebookSettingsItem";
 import { NoteProseCssPreview } from "./NoteProseCssPreview";
 
 const PreferenceSection = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -257,6 +258,7 @@ export type PreferenceSectionKey = "general" | "reading" | "editing";
 
 interface PreferenceCardProps {
   section: PreferenceSectionKey;
+  startupNotebook: StartupNotebookSettingsProps;
   imageCompressionEnabled: boolean;
   onImageCompressionChange: (enabled: boolean) => void;
   noteProse: ResolvedNoteProse;
@@ -265,6 +267,7 @@ interface PreferenceCardProps {
 
 export const PreferenceCard = ({
   section,
+  startupNotebook,
   imageCompressionEnabled,
   onImageCompressionChange,
   noteProse,
@@ -360,6 +363,7 @@ export const PreferenceCard = ({
       {section === "general" ? (
         <PreferenceSection title={t("settings.groups.interface")}>
           <LoginItemSettingsItem />
+          <StartupNotebookSettingsItem {...startupNotebook} />
           <BrandingPreferences />
           <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">

@@ -38,6 +38,7 @@ import type { NoteImportController } from "@/lib/note-import/controller";
 import { FeedbackLink } from "./settings/FeedbackLink";
 import { SystemInfoPanel } from "./settings/SystemInfoPanel";
 import { McpConfigCard } from "./settings/McpConfigCard";
+import type { StartupNotebookSettingsProps } from "./settings/StartupNotebookSettingsItem";
 import { PreferenceCard } from "./settings/PreferenceCard";
 import { ShortcutSettingsItem } from "./settings/ShortcutSettingsItem";
 import { PasswordCard } from "./settings/PasswordCard";
@@ -58,6 +59,7 @@ const subscribeViewport = (callback: () => void) => {
 };
 
 interface SettingsPaneProps {
+  startupNotebook: StartupNotebookSettingsProps;
   onClose: () => void;
   onOpenTemplates: () => void;
   imageCompressionEnabled: boolean;
@@ -74,6 +76,7 @@ interface SettingsPaneProps {
   user: AuthUser | null;
   refreshWorkspaceAfterImport: () => Promise<void>;
   noteImport: NoteImportController;
+  defaultImportNotebookId: string | null;
   onOpenExecutionCenter: () => void;
   onOpenMemo: (memoId: string, notebookId: string) => void;
 }
@@ -95,6 +98,7 @@ interface TabItem {
 }
 
 export const SettingsPane = ({
+  startupNotebook,
   onClose,
   onOpenTemplates,
   imageCompressionEnabled,
@@ -111,6 +115,7 @@ export const SettingsPane = ({
   user,
   refreshWorkspaceAfterImport,
   noteImport,
+  defaultImportNotebookId,
   onOpenExecutionCenter,
   onOpenMemo,
 }: SettingsPaneProps) => {
@@ -235,6 +240,7 @@ export const SettingsPane = ({
           <div className="grid gap-6">
             <PreferenceCard
               section={key}
+              startupNotebook={startupNotebook}
               imageCompressionEnabled={imageCompressionEnabled}
               onImageCompressionChange={onImageCompressionChange}
               noteProse={noteProse}
@@ -282,7 +288,7 @@ export const SettingsPane = ({
             ) : (
               <DataExportCard refreshWorkspaceAfterImport={refreshWorkspaceAfterImport} />
             )}
-            <ThirdPartyImportCard controller={noteImport} onOpenMemo={onOpenMemo} />
+            <ThirdPartyImportCard controller={noteImport} defaultNotebookId={defaultImportNotebookId} />
           </SettingsGroup>
         );
       case "sharing":

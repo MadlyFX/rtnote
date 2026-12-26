@@ -5,6 +5,7 @@ import {
   collectHeadingAnchors,
   findHeadingAnchor,
   parseHeadingAnchorHref,
+  scrollEditorToHeadingAnchor,
 } from "./editor-heading-anchor.ts";
 
 // CJK heading text ("Intro" in Chinese), escaped so the source stays English.
@@ -159,5 +160,27 @@ describe("activateHeadingAnchorClick", () => {
       expect(activateHeadingAnchorClick(event, view)).toBe(false);
       expect(event.prevented).toBe(false);
     }
+  });
+});
+
+describe("scrollEditorToHeadingAnchor", () => {
+  test("scrolls to a matching heading and returns false when missing", () => {
+    const element = document.createElement("h2");
+    const scrolled = [];
+    let focused = false;
+    element.scrollIntoView = (options) => scrolled.push(options);
+    const view = {
+      editable: false,
+      state: { doc: docWith([heading("Quick start", 4)]) },
+      nodeDOM: () => element,
+      domAtPos: () => ({ node: element }),
+      dispatch() {},
+      focus() { focused = true; },
+    };
+
+    expect(scrollEditorToHeadingAnchor(view, "quick-start")).toBe(true);
+    expect(scrolled).toEqual([{ behavior: "smooth", block: "start" }]);
+    expect(focused).toBe(false);
+    expect(scrollEditorToHeadingAnchor(view, "removed section")).toBe(false);
   });
 });

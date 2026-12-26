@@ -67,6 +67,8 @@ describe("shared memo resources", () => {
         content: [
           { type: "text", text: "Public", marks: [{ type: "link", attrs: { href: "#memo=memo_public" } }] },
           { type: "text", text: "Private", marks: [{ type: "link", attrs: { href: "#memo=memo_private" } }] },
+          { type: "text", text: "Section", marks: [{ type: "link", attrs: { href: "/?heading=Set%20up#memo=memo_public" } }] },
+          { type: "text", text: "Private section", marks: [{ type: "link", attrs: { href: "/?heading=Set%20up#memo=memo_private" } }] },
         ],
       }],
     };
@@ -75,6 +77,8 @@ describe("shared memo resources", () => {
 
     expect(rewritten.content[0].content[0].marks[0].attrs.href).toBe("/share/target_token");
     expect(rewritten.content[0].content[1].marks[0].attrs.href).toBe("#memo=memo_private");
+    expect(rewritten.content[0].content[2].marks[0].attrs.href).toBe("/share/target_token#Set%20up");
+    expect(rewritten.content[0].content[3].marks[0].attrs.href).toBe("#memo=memo_private");
   });
 });
 

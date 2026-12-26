@@ -1,7 +1,7 @@
 import { FONT_IDS } from "./font-catalog";
 import type { TiptapDoc, TiptapNode, TiptapTextNode } from "./content";
 import type { PublicNoteProse } from "./note-prose";
-import { parseMemoLinkHref } from "./note-links";
+import { createMemoLinkHref, parseMemoLinkHref, parseMemoLinkTarget } from "./note-links";
 import type { NotebookSiteSettings } from "./notebook-site";
 import type { ResolvedBranding } from "./branding";
 import { getImageLink } from "./image-link";
@@ -117,10 +117,17 @@ const rewriteAttributeValue = (
     return `${access?.resourceBasePath ?? `/api/public/shares/${encodeURIComponent(token)}/resources`}/${encodeURIComponent(match[1])}/blob${match[2] ?? ""}`;
   }
 
-  const memoId = parseMemoLinkHref(value);
-  if (memoId && access) return access.memoUrls[memoId] ?? "#";
-  const shareToken = memoId ? memoShareTokens[memoId] : null;
-  return shareToken ? `/share/${encodeURIComponent(shareToken)}` : value;
+  const target = parseMemoLinkTarget(value);
+  if (!target) return value;
+  const fragment = target.heading ? `#${encodeURIComponent(target.heading)}` : "";
+  if (access) {
+    const url = access.memoUrls[target.memoId];
+    return url ? `${url}${fragment}` : "#";
+  }
+  const shareToken = memoShareTokens[target.memoId];
+  if (shareToken) return `/share/${encodeURIComponent(shareToken)}${fragment}`;
+  // Not shared: stay an inert hash. The heading form would lead visitors to the app's start page.
+  return target.heading ? createMemoLinkHref(target.memoId) : value;
 };
 
 /** Rewrites RTNote-owned resources and publicly shared memo links for anonymous viewers. */

@@ -865,7 +865,10 @@ export const de = {
       "discardingConflicts": "Cloud-Versionen werden verwendet",
       "retry": "{{count}} Synchronisierungselemente erfordern Aufmerksamkeit",
       "pending": "{{count}} ausstehend",
-      "synced": "Synchronisiert"
+      "synced": "Synchronisiert",
+      "uploadingProgress": "Wird hochgeladen {{uploaded}} / {{total}} ({{percent}}%)",
+      "confirmingUpload": "Upload wird bestätigt…",
+      "uploadConfirmed": "Upload bestätigt: {{filename}}"
     },
     "syncDetails": {
       "title": "Synchronisierungsdetails",
@@ -892,6 +895,9 @@ export const de = {
       "reportContentPrompt": "Beschreibe, was passiert ist, was du erwartet hast, und alle Schritte, die helfen könnten, das Synchronisierungsproblem zu reproduzieren.",
       "reportDiagnosticsHeading": "Automatisch erfasste Synchronisierungsdiagnose",
       "reportDiagnosticsNotice": "RTNote hat diese Diagnose lokal erstellt und bereinigt. Bitte vor dem Absenden überprüfen.",
+      "stagedTitle": "Anhänge, die auf den Upload warten",
+      "stagedProgress": "{{uploaded}} / {{total}} ({{percent}}%) hochgeladen, wird beim nächsten Sync fortgesetzt",
+      "stagedPending": "Wartet auf Upload ({{total}})",
       "operations": {
         "memo_create": "Notiz erstellen",
         "memo_update": "Notiz aktualisieren",
@@ -915,6 +921,10 @@ export const de = {
     }
   },
   "notebookTree": {
+    "hideFromAllNotes": "In „Alle Notizen“ ausblenden",
+    "showInAllNotes": "In „Alle Notizen“ anzeigen",
+    "visibilitySaveFailed": "Die Sichtbarkeit des Notizbuchs konnte nicht gespeichert werden.",
+    "noteSaveFailed": "Die geöffnete Notiz konnte nicht gespeichert werden. Speichere sie, bevor du dieses Notizbuch ausblendest.",
     "dragNotebook": "Notizbuch „{{name}}“ verschieben",
     "expandCollapse": "Ausklappen/Einklappen",
     "collapse": "{{name}} einklappen",
@@ -1069,6 +1079,15 @@ export const de = {
     },
     "imageCompressionTitle": "Notizbilder komprimieren",
     "imageCompressionAria": "Notizbilder komprimieren",
+    "startupNotebook": {
+      "title": "Standardnotizbuch beim Start",
+      "all": "Alle Notizen",
+      "last": "Zuletzt geöffnetes Notizbuch",
+      "specific": "Bestimmtes Notizbuch",
+      "chooseNotebook": "Notizbuch auswählen",
+      "missing": "Dieses Notizbuch ist nicht verfügbar. Beim Start werden alle Notizen geöffnet.",
+      "saveFailed": "Die Einstellung für das Startnotizbuch konnte nicht gespeichert werden.",
+    },
     "showDescendantNotesTitle": "Notizen aus Unter-Notizbüchern anzeigen",
     "showDescendantNotesAria": "Notizen aus Unter-Notizbüchern in übergeordneten Notizbüchern anzeigen",
     "tapBodyToEditTitle": "Zum Bearbeiten auf Text tippen",
@@ -2117,7 +2136,28 @@ export const de = {
     "openInNewWindow": "In neuem Fenster öffnen",
     "deleteTitle": "Anhang löschen",
     "deleteDescription": "Der Anhang wird dauerhaft aus dem Speicher gelöscht. Zugehörige Links in der Notiz können nicht mehr geöffnet werden. Dies kann nicht rückgängig gemacht werden.",
-    "deleteAria": "Anhang {{filename}} löschen"
+    "deleteAria": "Anhang {{filename}} löschen",
+    "select": "Auswählen",
+    "exitSelection": "Fertig",
+    "selectAll": "Alle auswählen",
+    "deselectAll": "Auswahl aufheben",
+    "selectedCount": "{{count}} ausgewählt",
+    "deleteSelected": "Ausgewählte löschen ({{count}})",
+    "selectAria": "Anhang {{filename}} auswählen",
+    "batchDeleteTitle": "{{count}} Anhänge löschen",
+    "batchDeleteDescription": "Die {{count}} ausgewählten Anhänge werden dauerhaft aus dem Speicher gelöscht. Zugehörige Links in Notizen können nicht mehr geöffnet werden. Dies kann nicht rückgängig gemacht werden.",
+    "batchDeletePartial": "{{deleted}} Anhänge gelöscht, aber {{failed}} fehlgeschlagen. Fehlgeschlagene Elemente bleiben für einen erneuten Versuch ausgewählt.",
+    "batchDeleteFailed": "{{failed}} ausgewählte Anhänge konnten nicht gelöscht werden. Bitte versuchen Sie es erneut.",
+    "batchDeleteDone": "Gelöschte Anhänge: {{count}}.",
+    "usageChecking": "Es wird geprüft, welche Notizen die Anhänge verwenden…",
+    "usageUnknown": "Verwendung unbekannt",
+    "usageInNotes": "In Notizen verwendet: {{count}}",
+    "usageOlderVersions": "Nur in älteren Versionen der eigenen Notiz",
+    "usageNone": "In keiner Notiz verwendet",
+    "batchDeleteUnchecked": "Es konnte nicht geprüft werden, ob Notizen diese Anhänge noch verwenden. Bilder und Links in deinen Notizen funktionieren möglicherweise nicht mehr.",
+    "batchDeleteUsed": "Noch in Notizen verwendet: {{count}}. Ihre Bilder und Links funktionieren dann nicht mehr.",
+    "batchDeleteOlder": "Nur in älteren Notizversionen verwendet: {{count}}. Nach dem Wiederherstellen einer solchen Version funktioniert das Bild oder der Link nicht.",
+    "batchDeleteUnused": "Keiner dieser Anhänge wird in einer Notiz verwendet. Ältere Versionen anderer Notizen werden nicht geprüft."
   },
   "tagsDialog": {
     "title": "Tags",
@@ -2375,7 +2415,10 @@ export const de = {
       "imageCompressing": "Bild wird komprimiert",
       "imagePreparing": "Bild wird verarbeitet",
       "waitingToUpload": "Wartet auf Upload",
-      "fileUploading": "Datei wird hochgeladen"
+      "fileUploading": "Datei wird hochgeladen",
+      "uploadingProgress": "Wird hochgeladen {{percent}}% ({{uploaded}} / {{total}})",
+      "confirmingUpload": "Wird auf Server bestätigt…",
+      "uploadConfirmed": "Upload bestätigt"
     },
     "notebookFallback": "Notizbuch",
     "saveAndBack": "Speichern und zurück zur Liste",
@@ -2920,6 +2963,14 @@ export const de = {
     "externalLinkEdit": "Link bearbeiten",
     "externalLinkShortcut": "Link einfügen (Strg/⌘K)"
   },
+  "videoEmbed": {
+    "load": "Video von {{host}} laden",
+    "open": "Auf {{host}} ansehen",
+    "hint": "Erst nach Ihrer Auswahl wird etwas von {{host}} geladen.",
+    "player": "Videoplayer",
+    "failed": "Dieses Video kann hier nicht abgespielt werden. Öffnen Sie es über den Link oben.",
+    "showAsLink": "Als einfachen Link anzeigen"
+  },
   "externalLinkDialog": {
     "title": "Link einfügen",
     "editTitle": "Link bearbeiten",
@@ -2929,6 +2980,9 @@ export const de = {
     "textLabel": "Anzeigetext",
     "textPlaceholder": "Optional – Standard ist die URL",
     "apply": "Anwenden",
+    "insertCard": "Als Karte einfügen",
+    "creatingCard": "Karte wird erstellt...",
+    "errorCard": "Karten benötigen eine Webadresse, die mit http:// oder https:// beginnt.",
     "remove": "Link entfernen",
     "errorEmpty": "Geben Sie eine URL ein.",
     "errorInvalid": "Geben Sie eine gültige URL ein, z. B. example.com oder https://example.com.",
@@ -2978,7 +3032,14 @@ export const de = {
     "empty": "Keine Notizen gefunden",
     "loading": "Notizen werden gesucht...",
     "close": "Notizauswahl schließen",
-    "openHint": "Halten Sie {{modifier}} gedrückt und klicken Sie, um den Link zu öffnen. Um Links mit einem Klick zu öffnen, deaktivieren Sie diese Option unter Profil → Editor"
+    "openHint": "Halten Sie {{modifier}} gedrückt und klicken Sie, um den Link zu öffnen. Um Links mit einem Klick zu öffnen, deaktivieren Sie diese Option unter Profil → Editor",
+    "chooseSection": "Abschnitt wählen",
+    "searchSectionPlaceholder": "Überschriften in dieser Notiz filtern",
+    "wholeNote": "Ganze Notiz (Anfang)",
+    "loadingHeadings": "Überschriften werden geladen...",
+    "noHeadings": "Diese Notiz enthält noch keine Überschriften",
+    "emptyHeadings": "Keine passenden Überschriften",
+    "backToNotes": "Zurück zu den Notizen"
   },
   "mobileNotebookPicker": {
     "title": "Notizbuch wechseln",
@@ -3236,7 +3297,11 @@ export const de = {
       },
       "legacy-custom": {
         "label": "Benutzerdefinierter Alt-Zugriff"
-      }
+      },
+      custom: {
+        label: "Ausgewählte Notizbücher",
+        description: "Nur Zugriff auf die unten gewählten Notizbücher und alles darin.",
+      },
     },
     "loadingTokens": "Tokens werden geladen...",
     "emptyTokens": "Keine API-Tokens",
@@ -3247,6 +3312,27 @@ export const de = {
     "legacyTokenCannotCopy": "Altes Token kann nicht kopiert werden",
     "legacyConfigCannotCopy": "MCP-Konfiguration kann für alte Tokens nicht kopiert werden",
     "deleteToken": "Token löschen",
+    editToken: "Token bearbeiten",
+    editTokenTitle: "Token „{{name}}“ bearbeiten",
+    notebookAccessHint: "Ausgewählte Notizbücher: {{count}}",
+    notebookAccessEmpty: "Noch keine Notizbücher.",
+    notebookAccessSummary: "Notizbücher: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Keine Notizbücher (kein Zugriff)",
+    notebookBulkSelect: "Alle auswählen",
+    notebookBulkClear: "Auswahl aufheben",
+    notebookInherited: "enthalten",
+    notebookAccessLevelTitle: "Was das Token darf",
+    notebookAccessLevelDescription: "Gilt für alle ausgewählten Notizbücher. Andere Notizbücher, auch neue, bleiben für dieses Token verborgen.",
+    notebookAccessLevel: {
+      read: {
+        label: "Nur lesen",
+        description: "Notizen und Anhänge in den ausgewählten Notizbüchern lesen.",
+      },
+      write: {
+        label: "Lesen und schreiben",
+        description: "Notizen in den ausgewählten Notizbüchern lesen, erstellen, bearbeiten und löschen.",
+      },
+    },
     "description": "Autorisieren Sie Web Clipper, MCP-Dienste und KI-Agenten für den Zugriff auf Ihre Notizen.",
     "namePlaceholder": "Token-Name (z. B. Chrome Clipper oder Claude Desktop)",
     "createToken": "Token erstellen",
@@ -3263,6 +3349,34 @@ export const de = {
       "write:resources": "Anhänge verwalten",
       "read:tags": "Tags lesen",
       "write:tags": "Tags verwalten",
+    },
+    "oauthGrants": {
+      "title": "Verbundene Apps",
+      "empty": "Noch keine Apps verbunden. Apps mit Anmeldung, zum Beispiel Claude im Web, fragen nach Ihrer Zustimmung, wenn Sie dort die obige MCP-Adresse hinzufügen.",
+      "loading": "Verbundene Apps werden geladen...",
+      "loadFailed": "Die verbundenen Apps konnten nicht geladen werden.",
+      "revoke": "Trennen",
+      "revokeConfirmTitle": "„{{name}}“ trennen?",
+      "revokeConfirmDescription": "Die App verliert sofort den Zugriff auf Ihre Notizen. Sie können sie aus der App heraus erneut verbinden.",
+      "createdAtLabel": "Verbunden {{time}}"
+    },
+    "oauthAuthorize": {
+      "title": "App verbinden",
+      "subtitle": "{{host}} möchte Ihre Notizen verwenden. Legen Sie fest, was erlaubt ist.",
+      "verifying": "App wird geprüft...",
+      "invalidTitle": "Diese Anfrage kann nicht genehmigt werden",
+      "invalidParams": "Der Link ist unvollständig. Beginnen Sie erneut in der App, die Sie verbinden möchten.",
+      "accountLabel": "Ihr Konto",
+      "clientHostLabel": "Adresse der App (geprüft)",
+      "clientNameLabel": "Von der App angegebener Name (nicht geprüft)",
+      "redirectUriLabel": "Der Zugriff geht an",
+      "deviceNotice": "Der Zugriff geht an ein Programm auf diesem Gerät. Fahren Sie nur fort, wenn Sie die Verbindung gerade selbst gestartet haben.",
+      "permissionsTitle": "Erlaubter Zugriff",
+      "deny": "Ablehnen",
+      "approve": "Zugriff erlauben",
+      "redirecting": "Zurück zur App...",
+      "returnToWorkspace": "Zurück zu den Notizen",
+      "errorGeneric": "Die App konnte nicht verbunden werden. Versuchen Sie es erneut."
     }
   },
   "advancedPlay": {

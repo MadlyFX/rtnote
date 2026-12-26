@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { parseStartupNotebookPreference, startupNotebookStorageKeys, type StartupNotebookPreference } from "@rtnote/shared/startup-notebook";
 import { normalizeVoiceMemoMaxDuration, type VoiceMemoMaxDurationMinutes } from "@rtnote/shared/voice-memo-names";
 
 const MEMO_LIST_DENSITY_KEY = "rtnote.mobile.memoListDensity";
@@ -91,3 +92,19 @@ export const writeMobileVoiceMemoMaxDuration = (minutes: VoiceMemoMaxDurationMin
 
 const isMobileLocalePreference = (value: unknown): value is MobileLocalePreference =>
   value === "system" || value === "zh-CN" || value === "zh-TW" || value === "en-US" || value === "ja" || value === "pl" || value === "ru" || value === "es" || value === "de";
+
+export const readMobileStartupNotebookState = async (scope: string) => {
+  const keys = startupNotebookStorageKeys(scope);
+  try {
+    const [raw, recent] = await Promise.all([AsyncStorage.getItem(keys.preference), AsyncStorage.getItem(keys.recent)]);
+    return { preference: parseStartupNotebookPreference(raw), recent: recent || null };
+  } catch {
+    return { preference: parseStartupNotebookPreference(null), recent: null };
+  }
+};
+
+export const writeMobileStartupNotebookPreference = (scope: string, preference: StartupNotebookPreference) =>
+  AsyncStorage.setItem(startupNotebookStorageKeys(scope).preference, JSON.stringify(preference));
+
+export const rememberMobileNotebook = (scope: string, notebookId: string | null) =>
+  AsyncStorage.setItem(startupNotebookStorageKeys(scope).recent, notebookId ?? "").catch(() => undefined);

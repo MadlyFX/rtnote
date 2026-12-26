@@ -1,6 +1,6 @@
 // OAuth discovery documents that MCP clients request before they connect.
-// RTNote authenticates MCP with API tokens and publishes none of them, so
-// the app must answer with a JSON 404 instead of the web app shell.
+// RTNote publishes the first two. It has no OpenID configuration, and the app
+// must answer that with a JSON 404 instead of the web app shell.
 export const OAUTH_DISCOVERY_PATH_PREFIXES = [
   "/.well-known/oauth-protected-resource",
   "/.well-known/oauth-authorization-server",

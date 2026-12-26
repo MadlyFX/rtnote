@@ -415,6 +415,35 @@ describe("local mirror", () => {
     expect((await getLocalNotebook(scope, "games"))?.name).toBe("Games");
   });
 
+  test("keeps hidden notebooks out of All notes only and protects a queued choice from the server's older one", async () => {
+    const scope = createLocalDataScope("https://demo.rtnote.example", "user-1");
+    const notebook = (id, parentId, extra = {}) => ({
+      id, parentId, name: id, slug: null, icon: null, color: null, sortOrder: 0, memoCount: 0,
+      lastMemoUpdatedAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", ...extra,
+    });
+    await putLocalNotebook(scope, notebook("journal", null));
+    await putLocalNotebook(scope, notebook("child", "journal"));
+    for (const [notebookId, title] of [["journal", "Daily one"], ["journal", "Daily two"], ["child", "Daily three"], ["child", "Daily four"]]) {
+      await createLocalMemo(scope, { notebookId, title, contentMarkdown: "", tags: ["log"] });
+    }
+    const hidden = await updateLocalNotebook(scope, "journal", { hiddenFromAllNotes: true });
+    expect(hidden).toMatchObject({ hiddenFromAllNotes: true, updatedAt: "2026-01-01T00:00:00.000Z" });
+
+    const list = (params) => listLocalMemos(scope, { scope: "all-notes", sort: "title-asc", ...params });
+    const first = await list({ limit: 1 });
+    const second = await list({ limit: 1, offset: Number(first.nextCursor) });
+    expect([first.totalCount, second.nextCursor]).toEqual([2, null]);
+    expect([...first.memos, ...second.memos].map((memo) => memo.title)).toEqual(["Daily four", "Daily three"]);
+    for (const target of [{ q: "daily" }, { tag: "log" }, { scope: undefined }]) expect((await list(target)).totalCount).toBe(4);
+    expect((await list({ notebookId: "journal" })).totalCount).toBe(2);
+
+    const remote = [notebook("journal", null, { hiddenFromAllNotes: false }), notebook("child", "journal")];
+    await reconcileLocalNotebooks(scope, remote, new Set(), new Set(), new Set(["journal"]));
+    expect((await getLocalNotebook(scope, "journal")).hiddenFromAllNotes).toBe(true);
+    await reconcileLocalNotebooks(scope, remote, new Set(), new Set(), new Set());
+    expect((await getLocalNotebook(scope, "journal")).hiddenFromAllNotes).toBe(false);
+  });
+
   test("merges memos locally and marks source notes as deleted", async () => {
     const scope = createLocalDataScope("https://demo.rtnote.example", "user-1");
     const first = await createLocalMemo(scope, { notebookId: "inbox", title: "First", contentMarkdown: "one", tags: ["a"] });

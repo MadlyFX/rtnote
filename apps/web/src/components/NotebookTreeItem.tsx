@@ -2,7 +2,7 @@ import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { Suspense, useState, useEffect, useRef, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import * as m from "motion/react-m";
-import { ChevronDown, MoreHorizontal, Palette, Plus, Pencil, Trash2, Share2, Globe } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, FileUp, MoreHorizontal, Palette, Plus, Pencil, Trash2, Share2, Globe } from "lucide-react";
 import type { NotebookNode, NotebookDropPosition } from "@/lib/app-helpers";
 import {
   hasMemoDragData,
@@ -37,7 +37,9 @@ export const NotebookTreeItem = ({
   onSelect,
   onCreateNotebook,
   onRenameNotebook,
+  onImportMarkdown,
   onEditNotebookAppearance,
+  onToggleAllNotes,
   onDeleteNotebook,
   onMoveNotebook,
   onMoveMemos,
@@ -56,7 +58,9 @@ export const NotebookTreeItem = ({
   onSelect: (notebookId: string) => void;
   onCreateNotebook: (parentId?: string | null) => void;
   onRenameNotebook: (notebook: Notebook) => void;
+  onImportMarkdown: (notebookId: string) => void;
   onEditNotebookAppearance: (notebook: Notebook) => void;
+  onToggleAllNotes: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
   onMoveNotebook: (notebookId: string, targetNotebookId: string, position: NotebookDropPosition) => void;
   onMoveMemos: (memoIds: string[], targetNotebookId: string) => void;
@@ -79,6 +83,11 @@ export const NotebookTreeItem = ({
   const showsSplitCount = !showDescendantNotes && hasChildren;
   const selected = node.id === selectedNotebookId;
   const isInbox = node.slug === "inbox";
+  const VisibilityIcon = node.hiddenFromAllNotes ? Eye : EyeOff;
+  const visibilityAction = <>
+    <VisibilityIcon className="h-4 w-4 shrink-0" />
+    {t(node.hiddenFromAllNotes ? "notebookTree.showInAllNotes" : "notebookTree.hideFromAllNotes")}
+  </>;
   const [dropPosition, setDropPosition] = useState<NotebookDropPosition | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -342,6 +351,18 @@ export const NotebookTreeItem = ({
                     onClick={(event) => {
                       event.stopPropagation();
                       setActionsOpen(false);
+                      onImportMarkdown(node.id);
+                    }}
+                  >
+                    <FileUp className="h-4 w-4" />
+                    {t("noteImport.markdownImport")}
+                  </button>
+                  <button
+                    className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setActionsOpen(false);
                       onRenameNotebook(node);
                     }}
                   >
@@ -351,6 +372,17 @@ export const NotebookTreeItem = ({
                   <button className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
                     type="button" onClick={event => { event.stopPropagation(); setActionsOpen(false); onEditNotebookAppearance(node); }}>
                     <Palette className="h-4 w-4" />{t("notebookAppearance.title")}
+                  </button>
+                  <button
+                    className="flex min-h-9 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-slate-100 focus-visible:ring-2"
+                    type="button"
+                    onClick={event => {
+                      event.stopPropagation();
+                      setActionsOpen(false);
+                      onToggleAllNotes(node);
+                    }}
+                  >
+                    {visibilityAction}
                   </button>
                   <button
                     className="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-slate-100"
@@ -416,6 +448,13 @@ export const NotebookTreeItem = ({
           </ContextMenuItem>
           <ContextMenuItem
             className="flex h-9 items-center gap-2 px-3 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
+            onSelect={() => onImportMarkdown(node.id)}
+          >
+            <FileUp className="h-4 w-4" />
+            {t("noteImport.markdownImport")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            className="flex h-9 items-center gap-2 px-3 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
             onClick={() => onRenameNotebook(node)}
           >
             <Pencil className="h-4 w-4" />
@@ -423,6 +462,9 @@ export const NotebookTreeItem = ({
           </ContextMenuItem>
           <ContextMenuItem className="flex h-9 items-center gap-2 px-3 text-xs cursor-pointer" onClick={() => onEditNotebookAppearance(node)}>
             <Palette className="h-4 w-4" />{t("notebookAppearance.title")}
+          </ContextMenuItem>
+          <ContextMenuItem className="flex min-h-9 items-center gap-2 px-3 text-xs cursor-pointer" onSelect={() => onToggleAllNotes(node)}>
+            {visibilityAction}
           </ContextMenuItem>
           <ContextMenuItem className="flex h-9 items-center gap-2 px-3 text-xs cursor-pointer" onClick={() => setShareOpen(true)}>
             <Share2 className="h-4 w-4" />{shareActionLabel}
@@ -475,7 +517,9 @@ export const NotebookTreeItem = ({
               onSelect={onSelect}
               onCreateNotebook={onCreateNotebook}
               onRenameNotebook={onRenameNotebook}
+              onImportMarkdown={onImportMarkdown}
               onEditNotebookAppearance={onEditNotebookAppearance}
+              onToggleAllNotes={onToggleAllNotes}
               onDeleteNotebook={onDeleteNotebook}
               onMoveNotebook={onMoveNotebook}
               onMoveMemos={onMoveMemos}

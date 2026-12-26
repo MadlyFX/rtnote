@@ -1,12 +1,19 @@
-import type { ImportMemosInput, ImportMemosResponse } from "@rtnote/shared/note-import/types";
-import type { BrandAsset, BrandingOverview, BrandingSettings, NotebookBranding, NotebookUpdateInput, ResolvedBranding } from "@rtnote/shared";
+import type { ImportFormat, ImportMemosInput, ImportMemosResponse, ImportOriginMatch } from "@rtnote/shared/note-import/types";
+import { md5Hex } from "@rtnote/shared/md5";
+import type { BrandAsset, BrandingOverview, BrandingSettings, MemoListScope, NotebookBranding, NotebookUpdateInput, ResolvedBranding } from "@rtnote/shared";
 
 import { createPluginCapabilities } from './plugin-capabilities';
 import type {
+  LinkPreview,
   ApiToken,
+  TokenNotebookAccessLevel,
   AuthSession,
+  ListMcpOAuthGrantsResponse,
   LoginInput,
   LoginMfaInput,
+  McpOAuthAuthorizeInput,
+  McpOAuthAuthorizeResponse,
+  McpOAuthClientMetadata,
   MfaChallenge,
   TotpBatchConfirmInput,
   TotpConfirmResponse,
@@ -45,6 +52,7 @@ import type {
   WorkspaceExtensionUpsertInput,
   Notebook,
   Resource,
+  ResourceUsage,
   ResourceListItem,
   ResourceStorageSummary,
   ObjectStorageSettings,
@@ -90,8 +98,26 @@ export type MultipartResourceUploadSource = {
   readPart: (start: number, end: number) => Promise<Blob | Uint8Array<ArrayBuffer>>;
   /** Importers use this to distinguish an uncertain commit from a failed part. */
   onBeforeComplete?: () => void | Promise<void>;
-  onPartUploaded?: (byteSize: number) => void;
+  /** Called after each part with the bytes the server has so far. */
+  onPartUploaded?: (uploadedBytes: number, totalBytes: number) => void;
+  /** Called when every part has arrived and the server puts them together. */
+  onCompleting?: () => void;
+  /**
+   * Keeps the upload on the server when the connection fails, so that a later
+   * call can continue it. Without this a failed upload is removed at once.
+   */
+  resume?: {
+    /** The session an earlier call reported through `onCreated`, for the same file. */
+    session?: ResourceUploadSession | null;
+    onCreated: (session: ResourceUploadSession) => void | Promise<void>;
+    /** The reported session no longer exists. */
+    onDiscarded?: () => void | Promise<void>;
+  };
 };
+
+export type ResourceUploadSession = { uploadId: string; resourceId: string };
+
+export type ResourceUploadProgressOptions = Pick<MultipartResourceUploadSource, "onPartUploaded" | "onCompleting">;
 
 export type InstanceHealth = {
   ok: true;
@@ -150,6 +176,10 @@ export type ListTagsResponse = {
 export type ListApiTokensResponse = {
   apiTokens: ApiToken[];
   availableScopes: string[];
+};
+
+export type ApiTokenUpdateResponse = {
+  apiToken: ApiToken;
 };
 
 export type InstanceStorageUsageResponse = {
@@ -254,6 +284,17 @@ export type ResourceUploadResponse = {
     partCount: number;
     byteSize: number;
     expiresAt: string;
+    /** Absent on servers that cannot report an unfinished upload. */
+    resumable?: boolean;
+  };
+};
+
+export type ResourceUploadStatusResponse = {
+  upload: ResourceUploadResponse["upload"] & {
+    memoId: string;
+    /** Parts sent without a digest have none and are sent again when resuming. */
+    uploadedParts: { partNumber: number; contentMd5: string | null }[];
+    uploadedBytes: number;
   };
 };
 
@@ -489,65 +530,152 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
     return response.arrayBuffer();
   };
 
-  const uploadMemoResourceParts = async (memoId: string, source: MultipartResourceUploadSource) => {
+  const isRetryableTransferError = (error: unknown) =>
+    !(error instanceof ApiRequestError)
+    || error.status === 408
+    || error.status === 429
+    || error.status >= 500
+    || error.code === "upload_completing";
+
+  const abortResourceUpload = (uploadId: string) =>
+    request<{ ok: true }>(`/api/v1/resource-uploads/${encodeURIComponent(uploadId)}`, {
+      method: "DELETE",
+    }).catch(() => undefined);
+
+  const getResourceUploadStatus = (uploadId: string) =>
+    request<ResourceUploadStatusResponse>(`/api/v1/resource-uploads/${encodeURIComponent(uploadId)}`);
+
+  /** Finds a resource whose completion succeeded although its answer was lost. */
+  const findCompletedResource = async (
+    memoId: string,
+    resourceId: string,
+    byteSize: number,
+  ): Promise<ResourceResponse | null> => {
+    const listed = await request<ListResourcesResponse>("/api/v1/resources").catch(() => null);
+    const resource = listed?.resources.find((item) =>
+      item.id === resourceId && item.memoId === memoId && item.byteSize === byteSize);
+    return resource ? { resource } : null;
+  };
+
+  const uploadMemoResourceParts = async (memoId: string, source: MultipartResourceUploadSource): Promise<ResourceResponse> => {
     const filename = source.filename.trim() || "attachment";
     const mimeType = source.mimeType || "application/octet-stream";
-    const { upload } = await request<ResourceUploadResponse>(
-      `/api/v1/memos/${encodeURIComponent(memoId)}/resource-uploads`,
-      {
-        method: "POST",
-        body: JSON.stringify({ filename, mimeType, byteSize: source.byteSize }),
-      },
-    );
+    const previous = source.resume?.session;
+    let upload: ResourceUploadResponse["upload"] | null = null;
+    /** Digests of the parts the server already has. */
+    const storedParts = new Map<number, string>();
+
+    if (previous) {
+      try {
+        const status = (await getResourceUploadStatus(previous.uploadId)).upload;
+        if (status.memoId === memoId && status.byteSize === source.byteSize) {
+          upload = status;
+          for (const part of status.uploadedParts) {
+            if (part.contentMd5) storedParts.set(part.partNumber, part.contentMd5);
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof ApiRequestError) || (error.status !== 404 && error.status !== 410)) throw error;
+        const completed = await findCompletedResource(memoId, previous.resourceId, source.byteSize);
+        if (completed) {
+          source.onPartUploaded?.(source.byteSize, source.byteSize);
+          return completed;
+        }
+      }
+      if (!upload) {
+        await abortResourceUpload(previous.uploadId);
+        await source.resume?.onDiscarded?.();
+      }
+    }
+
+    const resumed = upload !== null;
+    if (!upload) {
+      upload = (await request<ResourceUploadResponse>(
+        `/api/v1/memos/${encodeURIComponent(memoId)}/resource-uploads`,
+        {
+          method: "POST",
+          body: JSON.stringify({ filename, mimeType, byteSize: source.byteSize }),
+        },
+      )).upload;
+    }
+    // An older server cannot report progress, so its sessions are never kept.
+    let canResume = source.resume !== undefined && (resumed || upload.resumable === true);
+    let sentPart = false;
 
     try {
+      if (canResume && !resumed) {
+        // Until the caller has remembered the session, a failure must not keep it.
+        canResume = false;
+        await source.resume?.onCreated({ uploadId: upload.id, resourceId: upload.resourceId });
+        canResume = true;
+      }
       for (let partNumber = 1; partNumber <= upload.partCount; partNumber += 1) {
         const start = (partNumber - 1) * upload.partSize;
-        const chunk = await source.readPart(start, Math.min(start + upload.partSize, source.byteSize));
+        const end = Math.min(start + upload.partSize, source.byteSize);
+        const chunk = await source.readPart(start, end);
+        // The digest proves that this is still the file the session was started with.
+        const md5 = canResume ? await md5Hex(chunk) : null;
+        if (md5 !== null && storedParts.get(partNumber) === md5) {
+          source.onPartUploaded?.(end, source.byteSize);
+          continue;
+        }
         let attempt = 0;
         while (true) {
           try {
             await request<{ part: { partNumber: number; byteSize: number } }>(
-              `/api/v1/resource-uploads/${encodeURIComponent(upload.id)}/parts/${partNumber}`,
+              // A query parameter, because a new header would fail the CORS check of older servers.
+              `/api/v1/resource-uploads/${encodeURIComponent(upload.id)}/parts/${partNumber}${md5 ? `?md5=${md5}` : ""}`,
               {
                 method: "PUT",
                 headers: { "Content-Type": "application/octet-stream" },
                 body: chunk,
               },
             );
-            source.onPartUploaded?.(Math.min(partNumber * upload.partSize, source.byteSize));
+            sentPart = true;
+            source.onPartUploaded?.(end, source.byteSize);
             break;
           } catch (error) {
             attempt += 1;
-            const retryable = !(error instanceof ApiRequestError)
-              || error.status === 408
-              || error.status === 429
-              || error.status >= 500;
-            if (!retryable || attempt >= 3) throw error;
+            if (!isRetryableTransferError(error) || attempt >= 3) throw error;
             await new Promise((resolve) => setTimeout(resolve, attempt * 250));
           }
         }
       }
       await source.onBeforeComplete?.();
-      return await request<ResourceResponse>(
-        `/api/v1/resource-uploads/${encodeURIComponent(upload.id)}/complete`,
-        { method: "POST", body: JSON.stringify({}) },
-      );
+      source.onCompleting?.();
+      try {
+        return await request<ResourceResponse>(
+          `/api/v1/resource-uploads/${encodeURIComponent(upload.id)}/complete`,
+          { method: "POST", body: JSON.stringify({}) },
+        );
+      } catch (error) {
+        const completed = canResume && isRetryableTransferError(error)
+          ? await findCompletedResource(memoId, upload.resourceId, source.byteSize)
+          : null;
+        if (completed) return completed;
+        throw error;
+      }
     } catch (error) {
-      await request<{ ok: true }>(`/api/v1/resource-uploads/${encodeURIComponent(upload.id)}`, {
-        method: "DELETE",
-      }).catch(() => undefined);
+      // A resumed session that fails on the server without accepting anything is
+      // broken there, for example because storage dropped its parts. Start over
+      // next time instead of failing the same way until it expires.
+      const broken = resumed && !sentPart && error instanceof ApiRequestError && error.status === 500;
+      if (!canResume || broken || !isRetryableTransferError(error)) {
+        await abortResourceUpload(upload.id);
+        if (canResume) await source.resume?.onDiscarded?.();
+      }
       throw error;
     }
   };
 
-  const uploadMemoResourceMultipart = (memoId: string, file: Blob) =>
+  const uploadMemoResourceMultipart = (memoId: string, file: Blob, options?: ResourceUploadProgressOptions) =>
     uploadMemoResourceParts(memoId, {
       filename: "name" in file && typeof file.name === "string" && file.name.trim()
         ? file.name
         : "attachment",
       mimeType: file.type || "application/octet-stream",
       byteSize: file.size,
+      ...options,
       readPart: async (start, end) => file.slice(start, end),
     });
 
@@ -728,6 +856,9 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
         method: "PUT",
         body: JSON.stringify(patch),
       }),
+
+    previewLink: (url: string, signal?: AbortSignal) =>
+      request<{ preview: LinkPreview }>("/api/v1/links/preview", { method: "POST", body: JSON.stringify({ url }), signal }),
 
     unlockPublicMemoShare: (token: string, password: string) =>
       request<{ ok: true }>(`/api/public/shares/${encodeURIComponent(token)}/unlock`, {
@@ -985,9 +1116,15 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
 
     listApiTokens: () => request<ListApiTokensResponse>("/api/v1/api-tokens"),
 
-    createApiToken: (payload: { name: string; scopes: string[]; expiresAt?: string | null }) =>
+    createApiToken: (payload: { name: string; scopes: string[]; expiresAt?: string | null; notebookIds?: string[] | null; notebookAccessLevel?: TokenNotebookAccessLevel }) =>
       request<CreatedApiToken>("/api/v1/api-tokens", {
         method: "POST",
+        body: JSON.stringify(payload),
+      }),
+
+    updateApiToken: (tokenId: string, payload: { name?: string; scopes?: string[]; expiresAt?: string | null; notebookIds?: string[] | null; notebookAccessLevel?: TokenNotebookAccessLevel }) =>
+      request<ApiTokenUpdateResponse>(`/api/v1/api-tokens/${encodeURIComponent(tokenId)}`, {
+        method: "PATCH",
         body: JSON.stringify(payload),
       }),
 
@@ -996,7 +1133,40 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
         method: "DELETE",
       }),
 
+    getMcpOAuthClientMetadata: (params: {
+      clientId: string;
+      redirectUri: string;
+      codeChallenge: string;
+      codeChallengeMethod: string;
+      resource?: string | null;
+      scope?: string | null;
+    }) => {
+      const search = new URLSearchParams({
+        client_id: params.clientId,
+        redirect_uri: params.redirectUri,
+        code_challenge: params.codeChallenge,
+        code_challenge_method: params.codeChallengeMethod,
+      });
+      if (params.resource) search.set("resource", params.resource);
+      if (params.scope) search.set("scope", params.scope);
+      return request<McpOAuthClientMetadata>(`/api/v1/oauth/client-metadata?${search.toString()}`);
+    },
+
+    submitMcpOAuthAuthorize: (payload: McpOAuthAuthorizeInput) =>
+      request<McpOAuthAuthorizeResponse>("/api/v1/oauth/authorize", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+
+    listMcpOAuthGrants: () => request<ListMcpOAuthGrantsResponse>("/api/v1/oauth/grants"),
+
+    revokeMcpOAuthGrant: (grantId: string) =>
+      request<{ ok: true }>(`/api/v1/oauth/grants/${encodeURIComponent(grantId)}`, {
+        method: "DELETE",
+      }),
+
     listMemos: (params: {
+      scope?: MemoListScope;
       notebookId?: string | null;
       includeTotal?: boolean;
       includeDescendants?: boolean;
@@ -1009,6 +1179,8 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
       limit?: number;
     }) => {
       const search = new URLSearchParams();
+
+      if (params.scope) search.set("scope", params.scope);
 
       if (params.notebookId) {
         search.set("notebookId", params.notebookId);
@@ -1053,6 +1225,10 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
     getImportCapabilities: () => request<{ protocolVersion: number; maxBatchSize: number; formats: string[]; importContext: string; accountId: string | null }>("/api/v1/imports/capabilities"),
 
     importMemos: (payload: ImportMemosInput) => request<ImportMemosResponse>("/api/v1/imports/memos", { method: "POST", body: JSON.stringify(payload) }),
+
+    findImportOrigins: (format: ImportFormat, keys: string[]) => request<{ matches: ImportOriginMatch[] }>("/api/v1/imports/origins/lookup", { method: "POST", body: JSON.stringify({ format, keys }) }),
+
+    recordImportOrigins: (format: ImportFormat, items: Array<{ key: string; memoId: string }>) => request<{ ok: true }>("/api/v1/imports/origins", { method: "POST", body: JSON.stringify({ format, items }) }),
 
     createMemo: (payload: {
       notebookId: string;
@@ -1308,6 +1484,11 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
 
     listResources: () => request<ListResourcesResponse>("/api/v1/resources"),
 
+    getResourceUsage: (ids: string[]) => request<{ usage: ResourceUsage[] }>("/api/v1/resources/usage", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+
     renameResource: (resourceId: string, filename: string) =>
       request<ResourceResponse>(`/api/v1/resources/${encodeURIComponent(resourceId)}`, {
         method: "PATCH",
@@ -1389,6 +1570,8 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
 
     getResourceBlob: (resourceUrl: string) => requestBlob(resourceUrl),
 
+    getResourceUploadStatus,
+
     downloadGithubPluginAsset: (
       owner: string,
       repository: string,
@@ -1450,11 +1633,11 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
       }>;
     },
 
-    uploadMemoResource: (memoId: string, file: Blob | FormData) => {
+    uploadMemoResource: (memoId: string, file: Blob | FormData, options?: ResourceUploadProgressOptions) => {
       // Small files do not benefit from an upload session's three round trips.
-      // Keep large attachments on the bounded-memory, resumable path.
+      // Keep large attachments on the bounded-memory path, which reports progress.
       if (!(file instanceof FormData) && file.size > MAX_SINGLE_REQUEST_UPLOAD_BYTES) {
-        return uploadMemoResourceMultipart(memoId, file);
+        return uploadMemoResourceMultipart(memoId, file, options);
       }
       const form = file instanceof FormData ? file : new FormData();
       if (!(file instanceof FormData)) {
