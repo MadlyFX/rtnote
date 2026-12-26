@@ -1,4 +1,4 @@
-import type { ImportMemosInput, ImportMemosResponse } from "@rtnote/shared/note-import/types";
+import type { ImportFormat, ImportMemosInput, ImportMemosResponse, ImportOriginMatch } from "@rtnote/shared/note-import/types";
 import type { BrandAsset, BrandingOverview, BrandingSettings, NotebookBranding, NotebookUpdateInput, ResolvedBranding } from "@rtnote/shared";
 
 import { createPluginCapabilities } from './plugin-capabilities';
@@ -1053,6 +1053,10 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
     getImportCapabilities: () => request<{ protocolVersion: number; maxBatchSize: number; formats: string[]; importContext: string; accountId: string | null }>("/api/v1/imports/capabilities"),
 
     importMemos: (payload: ImportMemosInput) => request<ImportMemosResponse>("/api/v1/imports/memos", { method: "POST", body: JSON.stringify(payload) }),
+
+    findImportOrigins: (format: ImportFormat, keys: string[]) => request<{ matches: ImportOriginMatch[] }>("/api/v1/imports/origins/lookup", { method: "POST", body: JSON.stringify({ format, keys }) }),
+
+    recordImportOrigins: (format: ImportFormat, items: Array<{ key: string; memoId: string }>) => request<{ ok: true }>("/api/v1/imports/origins", { method: "POST", body: JSON.stringify({ format, items }) }),
 
     createMemo: (payload: {
       notebookId: string;

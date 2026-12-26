@@ -1,7 +1,7 @@
 import { BlobReader, ZipReader, type Entry } from "@zip.js/zip.js/index-native.js";
 import { extract } from "it-tar";
 import type { ImportFile, ImportIndex, ImportIssue, SourceEntry } from "./types";
-import { IMPORT_CHUNK_BYTES } from "./types";
+import { IMPORT_CHUNK_BYTES, IMPORT_LIMITS } from "./types";
 
 export const basename = (path: string) => path.split("/").at(-1) ?? path;
 export const dirname = (path: string) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -17,24 +17,30 @@ export const normalPath = (path: string) => {
   return parts.join("/");
 };
 const ignored = (path: string) => path.split("/").some(part => [".obsidian", ".git", ".trash", "__MACOSX", ".DS_Store", "Thumbs.db"].includes(part));
+let issueNumber = 0;
 export const addIssue = async (index: ImportIndex, code: string, path: string, severity: ImportIssue["severity"] = "error", detail?: string) => {
-  const key = crypto.randomUUID();
+  // Keys are page order: errors come before warnings, each in discovery order.
+  const key = `${severity === "error" ? "0" : "1"}-${String(issueNumber++).padStart(12, "0")}`;
   await index.put("issue", key, { key, code, path, severity, ...(detail ? { detail } : {}) });
 };
 
 export class ImportSources {
+  private entryCount = 0;
   private zips = new Map<number, { reader: ZipReader<Blob>; entries: Map<string, Entry> }>();
   private zipRoots = new Map<number, string>();
-  constructor(private files: ImportFile[], private index: ImportIndex) {}
+  constructor(private files: ImportFile[], private index: ImportIndex, private exactPathsOnly: boolean) {}
   private async add(entry: SourceEntry) {
+    if (++this.entryCount > IMPORT_LIMITS.entries) throw new Error("archiveLimit");
     let path: string;
     try { path = normalPath(entry.path); } catch { await addIssue(this.index, "outsideRoot", entry.path); return; }
     if (!path) return;
+    if (path.split("/").length > IMPORT_LIMITS.pathDepth) { await addIssue(this.index, "pathTooDeep", path.slice(0, 200)); return; }
     // A Vault's configuration locates its root without importing config files.
     if (ignored(path)) return path.split("/").includes(".obsidian") ? path : undefined;
     if (await this.index.get("entry", path)) { await addIssue(this.index, "duplicatePath", path); return; }
     entry = { ...entry, key: path, path };
     await this.index.put("entry", path, entry);
+    if (this.exactPathsOnly) return path;
     const name = basename(path);
     const aliases = await this.index.get<string[]>("alias", name) ?? [];
     await this.index.put("alias", name, [...aliases, path]);
@@ -52,9 +58,13 @@ export class ImportSources {
         const entries = new Map<string, Entry>();
         this.zips.set(fileIndex, { reader, entries });
         let root: string | undefined;
+        let unpacked = 0;
         for await (const entry of reader.getEntriesGenerator()) {
           signal?.throwIfAborted();
           if (entry.directory) continue;
+          unpacked += entry.uncompressedSize;
+          // Overlapping or hyper-compressed members can describe petabytes in a few MB.
+          if (unpacked > IMPORT_LIMITS.unpackedFloorBytes && unpacked > input.file.size * IMPORT_LIMITS.unpackedRatio) throw new Error("archiveLimit");
           if (entry.unixMode && (entry.unixMode & 0xf000) === 0xa000) { await addIssue(this.index, "symlink", entry.filename); continue; }
           entries.set(entry.filename, entry);
           const path = await this.add({ key: entry.filename, path: entry.filename, size: entry.uncompressedSize, fileIndex, archivePath: entry.filename });
@@ -110,11 +120,15 @@ export class ImportSources {
       signal?.addEventListener("abort", abort, { once: true });
       const writing = found.getData(stream.writable, { signal }).then(() => ({ error: null as unknown })).catch(error => { output.error(error); return { error }; });
       const reader = stream.readable.getReader();
+      let received = 0;
       try {
         while (true) {
           signal?.throwIfAborted();
           const next = await reader.read();
           if (next.done) break;
+          // The declared size was checked during the scan; never read past it.
+          received += next.value.length;
+          if (received > entry.size) throw new Error("invalidArchive");
           // Normalize buffers at the worker/Blob boundary.
           yield new Uint8Array(next.value);
         }

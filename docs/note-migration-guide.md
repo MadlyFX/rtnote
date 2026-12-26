@@ -5,13 +5,13 @@ RTNote supports importing notes from other products directly. Two methods are av
 
 ---
 
-## 1. Native One-Click Import (Evernote / Obsidian / Joplin / Word)
+## 1. Native One-Click Import (Markdown / Evernote / Obsidian / Joplin / Word)
 
 Operate directly in RTNote Web or Desktop without CLI commands or MCP setup.
 
 ### Step 1: Open the Import Entrance
 
-Go to **Settings → Backup & Import → Import from Other Apps**, then click **Start Import**.
+Go to **Settings → Backup & Import → Import notes**, then click **Start Import**. To import Markdown into one notebook, you can also open that notebook's menu and choose **Import Markdown**.
 
 ![Import from other apps entrance](assets/best-practices/original-image/import-from-other-note/import-in-setting.png)
 
@@ -21,6 +21,11 @@ Select your source platform in the dialog, then drag and drop or browse files:
 
 ![Import dialog and source selection](assets/best-practices/original-image/import-from-other-note/import-dialog.png)
 
+- **Markdown**:
+  - Choose one `.md` or `.markdown` file, or a whole folder. Subfolders become notebooks; you choose whether the selected folder itself becomes one too.
+  - Links between the files become note links. Local images and attached files are uploaded; a missing, empty or oversized one is listed and its original link is kept.
+  - Titles, tags and dates come from front matter. Notes without a date get the import time.
+  - Importing the same folder again skips the notes that an earlier import finished, and leaves your edits to them alone. A note is recognised by its path inside the selected folder plus its content, so a file you changed or moved is imported as a new note. Turn off **Skip notes imported before** to import everything again as copies. Notes in the trash are imported again.
 - **Evernote**:
   - Right-click a notebook in the desktop client and choose **Export Notebook...** to export as `.enex` (ensure tags and timestamps are checked).
   - Supports single/multiple `.enex` files, folders containing ENEX files, or bundled `.zip` archives.
