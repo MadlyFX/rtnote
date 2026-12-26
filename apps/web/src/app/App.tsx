@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -19,23 +19,24 @@ import { classifyLoginError, getLoginProblemMessageKey } from "@/lib/login-error
 import { EVERNOTE_MIGRATION_PATH } from "@/lib/routes";
 import { syncPublishedNoteBodyFont } from "@/lib/published-note-body-font";
 import { getNoteWindowMemoId } from "@/lib/desktop-note-windows";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useBranding } from "@/lib/branding";
 import { useServerBranding } from "@/hooks/useServerBranding";
 import { ApiRequestError, getMfaChallenge } from "@rtnote/client";
 import type { AuthSession, MfaChallenge } from "@rtnote/shared";
 import { twoFactorErrorKey } from "@/components/two-factor/TwoFactorSteps";
 
-const EvernoteImportGuidePane = lazy(() =>
+const EvernoteImportGuidePane = lazyWithRetry(() =>
   import("@/components/EvernoteImportGuidePane").then((module) => ({ default: module.EvernoteImportGuidePane }))
 );
-const TotpRebindScreen = lazy(() => import("@/components/TotpRebindScreen").then((module) => ({ default: module.TotpRebindScreen })));
-const LoginScreen = lazy(() => import("@/components/LoginScreen").then((module) => ({ default: module.LoginScreen })));
-const WorkspaceApp = lazy(() => import("@/components/WorkspaceApp").then((module) => ({ default: module.WorkspaceApp })));
-const PublicNotebookSharePage = lazy(() => import("@/components/PublicNotebookSharePage").then(module => ({ default: module.PublicNotebookSharePage })));
-const PublicSharePage = lazy(() => import("@/components/PublicSharePage").then((module) => ({ default: module.PublicSharePage })));
-const PublicTableFormPage = lazy(() => import("@/components/PublicTableFormPage").then((module) => ({ default: module.PublicTableFormPage })));
-const NoteWindowApp = lazy(() => import("@/components/NoteWindowApp").then((module) => ({ default: module.NoteWindowApp })));
-const NotebookSiteManagementPage = lazy(() => import("@/components/NotebookSiteManagementPage").then((module) => ({ default: module.NotebookSiteManagementPage })));
+const TotpRebindScreen = lazyWithRetry(() => import("@/components/TotpRebindScreen").then((module) => ({ default: module.TotpRebindScreen })));
+const LoginScreen = lazyWithRetry(() => import("@/components/LoginScreen").then((module) => ({ default: module.LoginScreen })));
+const WorkspaceApp = lazyWithRetry(() => import("@/components/WorkspaceApp").then((module) => ({ default: module.WorkspaceApp })));
+const PublicNotebookSharePage = lazyWithRetry(() => import("@/components/PublicNotebookSharePage").then(module => ({ default: module.PublicNotebookSharePage })));
+const PublicSharePage = lazyWithRetry(() => import("@/components/PublicSharePage").then((module) => ({ default: module.PublicSharePage })));
+const PublicTableFormPage = lazyWithRetry(() => import("@/components/PublicTableFormPage").then((module) => ({ default: module.PublicTableFormPage })));
+const NoteWindowApp = lazyWithRetry(() => import("@/components/NoteWindowApp").then((module) => ({ default: module.NoteWindowApp })));
+const NotebookSiteManagementPage = lazyWithRetry(() => import("@/components/NotebookSiteManagementPage").then((module) => ({ default: module.NotebookSiteManagementPage })));
 
 const AuthLoadingScreen = ({ title, detail }: { title?: string; detail?: string }) => {
   const branding = useBranding();

@@ -19,4 +19,27 @@ describe("note editor failure containment", () => {
     expect(workspaceSource).toContain("useMemoSelectionReconciliation({");
     expect(workspaceSource).toContain("<EditorRecoveryPane />");
   });
+
+  test("surfaces error details, refresh/copy recovery actions, and retryable lazy panes", () => {
+    const boundarySource = readFileSync(new URL("./EditorPaneErrorBoundary.tsx", import.meta.url), "utf8");
+    const workspaceSource = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8");
+
+    expect(boundarySource).toContain("isChunkLoadError");
+    expect(boundarySource).toContain("if (!isChunkLoadError(error)) {");
+    expect(boundarySource).toContain("formatErrorSummary");
+    expect(boundarySource).toContain("reloadPage");
+    expect(boundarySource).toContain("copyErrorDetails");
+    expect(boundarySource).toContain("retryNonce");
+    expect(workspaceSource).toContain("const TableEditorPane = lazyWithRetry(");
+    expect(workspaceSource).toContain("const EditorPane = lazyWithRetry(");
+  });
+
+  test("avoids sticky safe mode for chunk errors and consumes the marker on boot", () => {
+    const rootBoundarySource = readFileSync(new URL("./DesktopRendererErrorBoundary.tsx", import.meta.url), "utf8");
+    const workspaceSource = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+
+    expect(rootBoundarySource).toContain("shouldMarkRendererRecoveryForError(error)");
+    expect(rootBoundarySource).toContain("clearRendererRecoveryRequired()");
+    expect(workspaceSource).toMatch(/if \(!rendererRecoveryMode\) return;\n(?: +\/\/.*\n)? +clearRendererRecoveryRequired\(\);\n +if \(!selectedMemoId\) return;/);
+  });
 });

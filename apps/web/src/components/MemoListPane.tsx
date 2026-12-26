@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useState,
   useMemo,
@@ -11,6 +10,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createPortal } from "react-dom";
@@ -99,13 +99,13 @@ import {
 
 const isDesktopViewport = () => window.matchMedia("(min-width: 1024px)").matches;
 
-const MobileListActionsSheet = lazy(() =>
+const MobileListActionsSheet = lazyWithRetry(() =>
   import("./MemoListMobileSheets").then((module) => ({ default: module.MobileListActionsSheet }))
 );
-const MobileMoveSheet = lazy(() =>
+const MobileMoveSheet = lazyWithRetry(() =>
   import("./MemoListMobileSheets").then((module) => ({ default: module.MobileMoveSheet }))
 );
-const MobileSelectionMoreSheet = lazy(() =>
+const MobileSelectionMoreSheet = lazyWithRetry(() =>
   import("./MemoListMobileSheets").then((module) => ({ default: module.MobileSelectionMoreSheet }))
 );
 

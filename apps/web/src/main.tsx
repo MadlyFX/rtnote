@@ -7,6 +7,7 @@ import { installBrandingPreferences } from "./lib/branding";
 import { App } from "./app/App";
 import { bootstrapI18n } from "./i18n";
 import { emitPwaUpdateNotice } from "./lib/pwa-update-notice";
+import { installChunkLoadRecovery } from "./lib/chunk-load-recovery";
 import { withEnvironmentTitlePrefix } from "./lib/environment-title";
 import { initializeTheme, ThemeProvider } from "./components/ThemeProvider";
 import { installPhoneImageFillStyle } from "@rtnote/shared/image-display";
@@ -25,6 +26,8 @@ installDesktopClipboardBridge();
 const PWA_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1_000;
 const DEVELOPMENT_PWA_RELOAD_KEY = "rtnote.dev-pwa-reset";
 const isDesktopRenderer = __RTNOTE_DESKTOP_BUILD__ || window.rtnoteDesktop?.isAvailable === true;
+
+installChunkLoadRecovery({ desktop: isDesktopRenderer });
 
 const DesktopBootstrapReady = () => {
   useEffect(() => reportDesktopRendererReadyAfterPaint(), []);

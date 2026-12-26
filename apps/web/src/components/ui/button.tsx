@@ -1,9 +1,10 @@
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { cn } from "@/lib/utils";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 
-const ButtonTooltip = React.lazy(() =>
+const ButtonTooltip = lazyWithRetry(() =>
   import("./button-tooltip").then((module) => ({ default: module.ButtonTooltip }))
 );
 

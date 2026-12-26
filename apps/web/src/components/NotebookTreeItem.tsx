@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, useEffect, useRef, type DragEvent } from "react";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
+import { Suspense, useState, useEffect, useRef, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import * as m from "motion/react-m";
 import { ChevronDown, MoreHorizontal, Palette, Plus, Pencil, Trash2, Share2, Globe } from "lucide-react";
@@ -25,7 +26,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { contentEnterMotion, treeEnterMotion } from "@/lib/motion";
 
-const ShareNotebookDialog = lazy(() => import("./dialogs/ShareNotebookDialog").then(module => ({ default: module.ShareNotebookDialog })));
+const ShareNotebookDialog = lazyWithRetry(() => import("./dialogs/ShareNotebookDialog").then(module => ({ default: module.ShareNotebookDialog })));
 
 const NOTEBOOK_DRAG_EXPAND_DELAY_MS = 520;
 
