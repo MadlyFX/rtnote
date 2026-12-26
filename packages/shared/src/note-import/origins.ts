@@ -10,4 +10,12 @@ export const IMPORT_ORIGIN_KEY_PATTERN = /^[a-f0-9]{32}$/;
  * as a new note. MD5 only identifies files here; it also works on plain-HTTP
  * instances, where the browser hides Web Crypto digests.
  */
-export const importOriginKey = (identity: string, content: string) => SparkMD5.hash(`${identity}\0${content}`);
+const identityPrefix = (identity: string) => `${identity}\0`;
+export const importOriginKey = (identity: string, content: string) => SparkMD5.hash(identityPrefix(identity) + content);
+
+/** The same key for a file that is only streamed. */
+export const importOriginKeyOfBytes = async (identity: string, content: AsyncIterable<Uint8Array<ArrayBuffer>>) => {
+  const hash = new SparkMD5.ArrayBuffer().append(new TextEncoder().encode(identityPrefix(identity)).buffer as ArrayBuffer);
+  for await (const bytes of content) hash.append(bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer);
+  return hash.end();
+};

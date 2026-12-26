@@ -1,6 +1,7 @@
-import { BlobReader, ZipReader, type Entry } from "@zip.js/zip.js/index-native.js";
+import { BlobReader, Reader, ZipReader, type Entry, type FileEntry } from "@zip.js/zip.js/index-native.js";
 import { extract } from "it-tar";
 import type { ImportFile, ImportIndex, ImportIssue, SourceEntry } from "./types";
+import { ImportByteStore } from "./byte-store";
 import { IMPORT_CHUNK_BYTES, IMPORT_LIMITS } from "./types";
 
 export const basename = (path: string) => path.split("/").at(-1) ?? path;
@@ -17,6 +18,8 @@ export const normalPath = (path: string) => {
   return parts.join("/");
 };
 const ignored = (path: string) => path.split("/").some(part => [".obsidian", ".git", ".trash", "__MACOSX", ".DS_Store", "Thumbs.db"].includes(part));
+// Large Notion exports are one ZIP of these part ZIPs.
+const notionPartZip = /^Export(?:Block)?-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-Part-[1-9]\d*\.zip$/i;
 let issueNumber = 0;
 export const addIssue = async (index: ImportIndex, code: string, path: string, severity: ImportIssue["severity"] = "error", detail?: string) => {
   // Keys are page order: errors come before warnings, each in discovery order.
@@ -24,9 +27,41 @@ export const addIssue = async (index: ImportIndex, code: string, path: string, s
   await index.put("issue", key, { key, code, path, severity, ...(detail ? { detail } : {}) });
 };
 
+async function* zipEntryBytes(entry: FileEntry, size: number, signal?: AbortSignal, checkSignature = false): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+  signal?.throwIfAborted();
+  let output!: TransformStreamDefaultController<Uint8Array>;
+  const stream = new TransformStream<Uint8Array, Uint8Array>({ start(controller) { output = controller; } });
+  const abort = () => output.error(signal!.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  const writing = entry.getData(stream.writable, { signal, checkSignature }).then(() => ({ error: null as unknown })).catch(error => { output.error(error); return { error }; });
+  const reader = stream.readable.getReader();
+  let received = 0;
+  try {
+    while (true) {
+      signal?.throwIfAborted();
+      const next = await reader.read();
+      if (next.done) break;
+      // The declared size was checked during the scan; never read past it.
+      received += next.value.length;
+      if (received > size) throw new Error("invalidArchive");
+      // Normalize buffers at the worker/Blob boundary.
+      yield new Uint8Array(next.value);
+    }
+    const result = await writing;
+    if (result.error) throw result.error;
+  } finally { signal?.removeEventListener("abort", abort); await reader.cancel().catch(() => {}); reader.releaseLock(); await writing; }
+}
+
+class StagedZipReader extends Reader<null> {
+  constructor(private bytes: ImportByteStore, size: number) { super(null); this.size = size; }
+  override readUint8Array(offset: number, length: number) {
+    return this.bytes.read(offset, Math.max(offset, Math.min(offset + length, this.size)));
+  }
+}
+
 export class ImportSources {
   private entryCount = 0;
-  private zips = new Map<number, { reader: ZipReader<Blob>; entries: Map<string, Entry> }>();
+  private zips = new Map<number, { reader: ZipReader<unknown>; entries: Map<string, Entry> }>();
   private zipRoots = new Map<number, string>();
   constructor(private files: ImportFile[], private index: ImportIndex, private exactPathsOnly: boolean) {}
   private async add(entry: SourceEntry) {
@@ -49,31 +84,52 @@ export class ImportSources {
     return path;
   }
   archiveRoot(entry: SourceEntry) { return this.zipRoots.get(entry.fileIndex) ?? ""; }
-  async scan(signal?: AbortSignal, progress?: (path: string) => void) {
+  private async scanZip(input: Reader<unknown>, archiveSize: number, fileIndex: number, signal?: AbortSignal, expandNotionParts = false) {
+    const reader = new ZipReader(input, { useWebWorkers: false });
+    const entries = new Map<string, Entry>();
+    this.zips.set(fileIndex, { reader, entries });
+    const parts = new Set<string>();
+    let root: string | undefined;
+    let unpacked = 0;
+    for await (const entry of reader.getEntriesGenerator()) {
+      signal?.throwIfAborted();
+      if (entry.directory) continue;
+      unpacked += entry.uncompressedSize;
+      // Overlapping or hyper-compressed members can describe petabytes in a few MB.
+      if (unpacked > IMPORT_LIMITS.unpackedFloorBytes && unpacked > archiveSize * IMPORT_LIMITS.unpackedRatio) throw new Error("archiveLimit");
+      if (entry.unixMode && (entry.unixMode & 0xf000) === 0xa000) { await addIssue(this.index, "symlink", entry.filename); continue; }
+      if (expandNotionParts && notionPartZip.test(entry.filename)) {
+        if (parts.has(entry.filename)) { await addIssue(this.index, "duplicatePath", entry.filename); continue; }
+        parts.add(entry.filename);
+        try {
+          const partIndex = this.files.length + this.zips.size;
+          const bytes = new ImportByteStore(this.index, "archiveChunk", String(partIndex), 1024 * 1024);
+          const size = await bytes.stage(zipEntryBytes(entry, entry.uncompressedSize, signal, true));
+          // Parts are read by range and share one path index. Only one level is opened.
+          await this.scanZip(new StagedZipReader(bytes, size), size, partIndex, signal);
+        } catch (error) {
+          signal?.throwIfAborted();
+          const message = error instanceof Error ? error.message : String(error);
+          if (message === "archiveLimit") throw error;
+          await addIssue(this.index, "invalidArchive", entry.filename, "error", message);
+        }
+        continue;
+      }
+      entries.set(entry.filename, entry);
+      const path = await this.add({ key: entry.filename, path: entry.filename, size: entry.uncompressedSize, fileIndex, archivePath: entry.filename });
+      if (path) {
+        const top = path.includes("/") ? path.split("/")[0]! : "";
+        root = root === undefined ? top : root === top ? root : "";
+      }
+    }
+    this.zipRoots.set(fileIndex, root ?? "");
+  }
+  async scan(signal?: AbortSignal, progress?: (path: string) => void, expandNotionParts = false) {
     for (const [fileIndex, input] of this.files.entries()) {
       signal?.throwIfAborted();
       progress?.(input.path);
       if (input.expandArchive !== false && /\.zip$/i.test(input.path)) {
-        const reader = new ZipReader(new BlobReader(input.file), { useWebWorkers: false });
-        const entries = new Map<string, Entry>();
-        this.zips.set(fileIndex, { reader, entries });
-        let root: string | undefined;
-        let unpacked = 0;
-        for await (const entry of reader.getEntriesGenerator()) {
-          signal?.throwIfAborted();
-          if (entry.directory) continue;
-          unpacked += entry.uncompressedSize;
-          // Overlapping or hyper-compressed members can describe petabytes in a few MB.
-          if (unpacked > IMPORT_LIMITS.unpackedFloorBytes && unpacked > input.file.size * IMPORT_LIMITS.unpackedRatio) throw new Error("archiveLimit");
-          if (entry.unixMode && (entry.unixMode & 0xf000) === 0xa000) { await addIssue(this.index, "symlink", entry.filename); continue; }
-          entries.set(entry.filename, entry);
-          const path = await this.add({ key: entry.filename, path: entry.filename, size: entry.uncompressedSize, fileIndex, archivePath: entry.filename });
-          if (path) {
-            const top = path.includes("/") ? path.split("/")[0]! : "";
-            root = root === undefined ? top : root === top ? root : "";
-          }
-        }
-        this.zipRoots.set(fileIndex, root ?? "");
+        await this.scanZip(new BlobReader(input.file), input.file.size, fileIndex, signal, expandNotionParts);
       } else if (input.expandArchive !== false && /\.jex$/i.test(input.path)) {
         // Feed 512-byte records until it-tar has decoded the header and
         // prefetched its first 512 payload bytes. Then drain the body in large,
@@ -114,27 +170,7 @@ export class ImportSources {
     if (entry.archivePath !== undefined) {
       const found = this.zips.get(entry.fileIndex)?.entries.get(entry.archivePath);
       if (!found || found.directory) throw new Error("missingResource");
-      let output!: TransformStreamDefaultController<Uint8Array>;
-      const stream = new TransformStream<Uint8Array, Uint8Array>({ start(controller) { output = controller; } });
-      const abort = () => output.error(signal!.reason);
-      signal?.addEventListener("abort", abort, { once: true });
-      const writing = found.getData(stream.writable, { signal }).then(() => ({ error: null as unknown })).catch(error => { output.error(error); return { error }; });
-      const reader = stream.readable.getReader();
-      let received = 0;
-      try {
-        while (true) {
-          signal?.throwIfAborted();
-          const next = await reader.read();
-          if (next.done) break;
-          // The declared size was checked during the scan; never read past it.
-          received += next.value.length;
-          if (received > entry.size) throw new Error("invalidArchive");
-          // Normalize buffers at the worker/Blob boundary.
-          yield new Uint8Array(next.value);
-        }
-        const result = await writing;
-        if (result.error) throw result.error;
-      } finally { signal?.removeEventListener("abort", abort); await reader.cancel().catch(() => {}); reader.releaseLock(); await writing; }
+      yield* zipEntryBytes(found, entry.size, signal);
     } else {
       const file = this.files[entry.fileIndex]!.file;
       for (let start = 0; start < entry.size; start += IMPORT_CHUNK_BYTES) {

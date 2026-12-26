@@ -253,7 +253,7 @@ export const ThirdPartyImportDialog = ({ controller, onOpenMemo }: { controller:
                   {t("noteImport.dropzoneTitle")}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {t(markdown ? "noteImport.markdownHint" : "noteImport.dropzoneHint")}
+                  {t(markdown ? "noteImport.markdownHint" : state.format === "notion" ? "noteImport.notionHint" : "noteImport.dropzoneHint")}
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -368,7 +368,9 @@ export const ThirdPartyImportDialog = ({ controller, onOpenMemo }: { controller:
               {markdown && canConfirmDestination && markdownDestination && (
                 <p className="break-words text-xs text-muted-foreground">{t("noteImport.markdownRootDestination", { path: markdownDestination })}</p>
               )}
-              {markdown ? <p className="text-xs text-muted-foreground">{t("noteImport.markdownTimesHint")}</p> : null}
+              {markdown || state.format === "notion" ? (
+                <p className="text-xs text-muted-foreground">{t(markdown ? "noteImport.markdownTimesHint" : "noteImport.notionTimesHint")}</p>
+              ) : null}
               {state.importedBefore > 0 ? (
                 <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
                   <p className="text-xs font-medium text-foreground" role="status">{t("noteImport.importedBefore", { count: state.importedBefore })}</p>

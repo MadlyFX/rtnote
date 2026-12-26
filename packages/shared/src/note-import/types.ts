@@ -1,7 +1,7 @@
 import type { TiptapDoc } from "../content";
 import type { MemoDetail } from "../types";
 
-export type ImportFormat = "evernote" | "obsidian" | "joplin" | "docx" | "markdown";
+export type ImportFormat = "evernote" | "obsidian" | "joplin" | "docx" | "markdown" | "notion";
 export type ImportOptions = { markdownRootName?: string };
 export const MARKDOWN_DESTINATION_REQUIRED = "markdown:destinationRequired";
 export const IMPORT_DESTINATION_RESULT_KEY = "__destination";
@@ -17,11 +17,13 @@ export type ImportNote = {
   resources: ImportResource[]; references?: ImportReference[]; raw?: boolean;
   /** Identifies the same source note across separate imports, see origins.ts. */
   originKey?: string;
+  /** Complete body of a note that only carries one exported file. */
+  attachmentMarkdown?: string;
 };
 /** `contentJson` is set by rich-text sources (DOCX); image sources there use `docx-resource:<part>`. */
 export type ImportDocument = { note: ImportNote; contentMarkdown: string; enml?: string; contentJson?: TiptapDoc };
 export type ImportSummary = { id: string; format: ImportFormat; notebooks: number; notes: number; resources: number; errors: number; warnings: number };
-export type ImportKind = "entry" | "alias" | "note" | "notebook" | "issue" | "raw" | "rawTag" | "rawBinary" | "chunk" | "result" | "folderResult";
+export type ImportKind = "entry" | "alias" | "note" | "notebook" | "issue" | "raw" | "rawTag" | "rawBinary" | "chunk" | "archiveChunk" | "result" | "folderResult";
 export interface ImportIndex {
   put<T>(kind: ImportKind, key: string, value: T): Promise<void>;
   get<T>(kind: ImportKind, key: string): Promise<T | undefined>;

@@ -2,11 +2,13 @@ import type { ImportDocument, ImportFile, ImportFormat, ImportIndex, ImportIssue
 import { IMPORT_CHUNK_BYTES, IMPORT_LIMITS, MARKDOWN_DESTINATION_REQUIRED } from "./types";
 import { indexItems } from "./index-store";
 import { addIssue, basename, dirname, ImportSources, normalPath, stem } from "./sources";
-import { importTime, mimeFromName, readMarkdownMetadata, prepareImportNote, shortenName } from "./metadata";
+import { escapeImportText, importTime, mimeFromName, readMarkdownMetadata, prepareImportNote, shortenName } from "./metadata";
 import { findImportReferences } from "./references";
 import { readEnex, type EnexNote } from "./evernote";
 import { readDocx, readDocxPart } from "./docx";
-import { importOriginKey } from "./origins";
+import { ImportByteStore } from "./byte-store";
+import { convertNotionCallouts, isMarkdownCollection, markdownExportIdentity, markdownExportName } from "./markdown-export";
+import { importOriginKey, importOriginKeyOfBytes } from "./origins";
 
 const fitsUploadLimit = (path: string, size: number) =>
   size > 0 && size <= (mimeFromName(path).startsWith("image/") ? 100 : 1024) * 1024 * 1024;
@@ -39,12 +41,17 @@ export class NoteImportSession {
   private docxCache?: { key: string; blob: Blob };
   constructor(readonly format: ImportFormat, files: ImportFile[], readonly index: ImportIndex, id: string = crypto.randomUUID(), private options: ImportOptions = {}) {
     this.id = id;
-    this.sources = new ImportSources(files, index, format === "markdown");
+    this.sources = new ImportSources(files, index, isMarkdownCollection(format));
   }
   private async notebook(path: string) {
     if (this.format === "markdown") {
       path = [this.options.markdownRootName, path].filter(Boolean).join("/");
       if (!path) return "";
+    }
+    if (!path && this.format === "notion") {
+      // Its key is the empty path, so a real folder called Notion stays separate.
+      if (!await this.index.get("notebook", path)) await this.index.put<ImportNotebook>("notebook", path, { key: path, name: "Notion", parentKey: null });
+      return path;
     }
     path ||= this.format === "obsidian" ? "Obsidian" : this.format === "docx" ? "Word" : "Joplin";
     let current = "";
@@ -52,13 +59,43 @@ export class NoteImportSession {
       const parent = current;
       current = parent ? `${parent}/${name}` : name;
       if (!await this.index.get("notebook", current)) {
-        const label = this.format === "markdown" ? shortenName(name, 80) : name;
+        const fullName = markdownExportName(this.format, name);
+        const label = isMarkdownCollection(this.format) ? shortenName(fullName, 80) : name;
         await this.index.put<ImportNotebook>("notebook", current, { key: current, name: label, parentKey: parent || null });
-        if (label !== name.trim()) await addIssue(this.index, "notebookNameShortened", current, "warning", name);
+        if (isMarkdownCollection(this.format) && label !== fullName.trim()) await addIssue(this.index, "notebookNameShortened", current, "warning", fullName);
         if (!label.trim() || label.length > 80) await addIssue(this.index, "notebookName", current);
       }
     }
     return path;
+  }
+  /**
+   * Notion links a page to the CSV of its default view only. Every other CSV gets
+   * its own note, so no exported rows are lost. Relations, formulas and views
+   * cannot be rebuilt from CSV.
+   */
+  private async addNotionDatabases(signal?: AbortSignal) {
+    let pages = await this.index.count("note");
+    for await (const entry of indexItems<SourceEntry>(this.index, "entry")) {
+      signal?.throwIfAborted();
+      const csv = /\.csv$/i.test(entry.path);
+      if (csv) await addIssue(this.index, "notionCsv", entry.path, "warning");
+      if (await this.index.get("alias", `note:${entry.key}`) || await this.index.get("alias", `used:${entry.key}`)) continue;
+      if (!csv || !fitsUploadLimit(entry.path, entry.size)) {
+        await addIssue(this.index, "unusedResource", entry.path, "warning");
+        continue;
+      }
+      const resource: ImportResource = { key: entry.key, entryKey: entry.key, filename: basename(entry.path), mimeType: mimeFromName(entry.path), byteSize: entry.size };
+      const href = encodeURIComponent(resource.filename).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16)}`);
+      const attachmentMarkdown = `[${escapeImportText(resource.filename)}](${href})`;
+      const references = findImportReferences(attachmentMarkdown).map(ref => ({ ...ref, resourceKey: resource.key }));
+      await this.saveNote({
+        key: "", path: entry.path, entryKey: entry.key, notebookKey: await this.notebook(dirname(entry.path)),
+        title: markdownExportName(this.format, stem(entry.path)), tags: [], resources: [resource], references, attachmentMarkdown,
+        originKey: await importOriginKeyOfBytes(markdownExportIdentity(this.format, entry.path), this.sources.bytes(entry, signal)),
+      });
+      pages++;
+    }
+    if (!pages) await addIssue(this.index, "notionFormat", "");
   }
   private async saveNote(note: ImportNote) {
     note.key = `note-${String(this.nextNote++).padStart(12, "0")}`;
@@ -115,7 +152,7 @@ export class NoteImportSession {
   async scan(signal?: AbortSignal, progress?: (path: string) => void): Promise<ImportSummary> {
     try {
       if (this.format === "markdown" && !this.options.markdownRootName) await this.index.put("alias", MARKDOWN_DESTINATION_REQUIRED, true);
-      await this.sources.scan(signal, progress);
+      await this.sources.scan(signal, progress, this.format === "notion");
       for await (const entry of indexItems<SourceEntry>(this.index, "entry")) {
         signal?.throwIfAborted(); progress?.(entry.path);
         if (this.format === "evernote") {
@@ -136,7 +173,7 @@ export class NoteImportSession {
           if (this.format === "joplin") {
             if (!await this.rawBinaryId(entry)) await this.indexRaw(entry, signal);
           } else {
-            const separateImports = this.format === "markdown";
+            const separateImports = isMarkdownCollection(this.format);
             if (separateImports && entry.size > IMPORT_LIMITS.noteBytes) {
               await this.index.put("alias", `used:${entry.key}`, true);
               await addIssue(this.index, "noteTooLarge", entry.path, "warning");
@@ -145,7 +182,7 @@ export class NoteImportSession {
             const markdown = await this.sources.text(entry, signal);
             const meta = await readMarkdownMetadata(markdown, stem(entry.path), this.index, entry.path, this.format);
             const note: ImportNote = { key: "", path: entry.path, entryKey: entry.key, notebookKey: await this.notebook(dirname(entry.path)), resources: [], ...meta };
-            if (separateImports) note.originKey = importOriginKey(entry.path, markdown);
+            if (separateImports) note.originKey = importOriginKey(markdownExportIdentity(this.format, entry.path), markdown);
             await this.saveNote(note);
           }
         }
@@ -167,7 +204,7 @@ export class NoteImportSession {
           await this.saveNote({ key: "", path: entry.path, entryKey: entry.key, notebookKey: await this.notebook(dirname(entry.path)), resources: [], ...meta });
         }
       }
-      if (this.format === "obsidian" || this.format === "joplin" || this.format === "markdown") {
+      if (this.format === "obsidian" || this.format === "joplin" || isMarkdownCollection(this.format)) {
         for await (const note of indexItems<ImportNote>(this.index, "note")) {
           signal?.throwIfAborted();
           const doc = await this.readNote(note.key, signal);
@@ -193,6 +230,7 @@ export class NoteImportSession {
           await this.index.put("note", note.key, note);
         }
       }
+      if (this.format === "notion") await this.addNotionDatabases(signal);
       if (!await this.index.count("note")) await addIssue(this.index, "noNotes", "");
       if (this.format !== "evernote") for await (const entry of indexItems<SourceEntry>(this.index, "entry")) {
         const noteFile = this.format !== "docx" && /\.(?:md|markdown)$/i.test(entry.path);
@@ -266,7 +304,7 @@ export class NoteImportSession {
   }
   private async resolveReference(note: ImportNote, ref: ImportReference): Promise<ImportResource | undefined> {
     let href = ref.href;
-    if (this.format === "markdown" && ref.wiki) {
+    if (isMarkdownCollection(this.format) && ref.wiki) {
       await addIssue(this.index, "noteLink", note.path, "warning", href);
       return;
     }
@@ -306,7 +344,7 @@ export class NoteImportSession {
         await addIssue(this.index, "noteLink", note.path, "warning", href); return;
       }
       if (!entry && /\.(?:md|markdown)$/i.test(href)) { await addIssue(this.index, "noteLink", note.path, "warning", href); return; }
-      const keepsBrokenLinks = this.format === "markdown";
+      const keepsBrokenLinks = isMarkdownCollection(this.format);
       if (!entry) {
         await addIssue(this.index, keepsBrokenLinks ? "missingAttachment" : "missingResource", note.path, keepsBrokenLinks ? "warning" : "error", ref.href);
         return;
@@ -326,7 +364,7 @@ export class NoteImportSession {
       return { key: entry.key, entryKey: entry.key, filename: basename(entry.path), mimeType: mimeFromName(entry.path), byteSize: entry.size };
     } catch {
       // Nothing outside the selection is ever read. Markdown keeps such links as they are.
-      await addIssue(this.index, "outsideRoot", note.path, this.format === "markdown" ? "warning" : "error", ref.href);
+      await addIssue(this.index, "outsideRoot", note.path, isMarkdownCollection(this.format) ? "warning" : "error", ref.href);
     }
   }
   async readNote(key: string, signal?: AbortSignal): Promise<ImportDocument> {
@@ -361,43 +399,27 @@ export class NoteImportSession {
       const docx = await readDocx(await this.docxBlob(entry, signal));
       return { note, contentMarkdown: "", contentJson: docx.doc };
     }
+    if (note.attachmentMarkdown !== undefined) return { note, contentMarkdown: note.attachmentMarkdown };
     let text = await this.sources.text(entry, signal);
-    if (this.format === "markdown" && /<img(?=[\s/>])/i.test(text)) {
+    const notion = this.format === "notion";
+    if (notion) text = convertNotionCallouts(text);
+    if (isMarkdownCollection(this.format) && (notion ? /<(?:img|audio|video|source)(?=[\s/>])/i : /<img(?=[\s/>])/i).test(text)) {
       const { normalizeExportMedia } = await import("./markdown-export-html");
-      text = normalizeExportMedia(text, "images");
+      text = normalizeExportMedia(text, notion ? "all" : "images");
     }
     return { note, contentMarkdown: note.raw ? readRaw(text)!.body : text };
   }
   async readResourcePart(resource: ImportResource, start: number, end: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
     signal?.throwIfAborted();
+    const store = new ImportByteStore(this.index, "chunk", resource.key);
     if (!resource.enex && !this.staged.has(resource.key)) {
       const entry = await this.index.get<SourceEntry>("entry", resource.entryKey!);
       if (!entry) throw new Error("missingResource");
-      let chunk = new Uint8Array(IMPORT_CHUNK_BYTES), used = 0, number = 0;
       const source = resource.docxPart ? readDocxPart(await this.docxBlob(entry, signal), resource.docxPart, signal) : this.sources.bytes(entry, signal);
-      for await (const bytes of source) {
-        let at = 0;
-        while (at < bytes.length) {
-          const length = Math.min(chunk.length - used, bytes.length - at);
-          chunk.set(bytes.subarray(at, at + length), used); at += length; used += length;
-          if (used === chunk.length) { await this.index.put("chunk", `${resource.key}:${number++}`, chunk); chunk = new Uint8Array(IMPORT_CHUNK_BYTES); used = 0; }
-        }
-      }
-      if (used) await this.index.put("chunk", `${resource.key}:${number++}`, chunk.slice(0, used));
+      await store.stage(source);
       this.staged.add(resource.key);
     }
-    const result = new Uint8Array(end - start);
-    let cursor = start;
-    while (cursor < end) {
-      const number = Math.floor(cursor / IMPORT_CHUNK_BYTES);
-      const chunk = await this.index.get<Uint8Array>("chunk", `${resource.key}:${number}`);
-      if (!chunk) throw new Error("missingResource");
-      const at = cursor % IMPORT_CHUNK_BYTES;
-      const length = Math.min(chunk.length - at, end - cursor);
-      if (length <= 0) throw new Error("missingResource");
-      result.set(chunk.subarray(at, at + length), cursor - start); cursor += length;
-    }
-    return result;
+    return store.read(start, end);
   }
   async releaseNote(note: ImportNote) {
     for (const res of note.resources) {

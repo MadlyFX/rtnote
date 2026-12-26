@@ -13,7 +13,7 @@ import { findImportOrigins, recordImportOrigins } from "./import-origin-service"
 import { importMemosRecord } from "./memo-service";
 import { getActorLabel, getAuditActor, getWorkspaceId, requireScopes } from "./request-auth";
 
-const IMPORT_FORMATS = ["evernote", "obsidian", "joplin", "docx", "markdown"] as const;
+const IMPORT_FORMATS = ["evernote", "obsidian", "joplin", "docx", "markdown", "notion"] as const;
 
 const importSchema = z.object({
   importId: z.uuid(),
