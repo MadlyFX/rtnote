@@ -52,7 +52,7 @@ describe("desktop production archive", () => {
     const root = resolve("apps/web/dist");
     const filter = new FileMatcher(root, "/unused", (value) => value, web.filter).createFilter();
     expect(filter(join(root, "assets/app.js.map"), { isDirectory: () => false })).toBe(false);
-    for (const file of ["index.html", "assets/app.js", "assets/font.woff2", "poster-fonts/font.ttf", "poster-fonts/LICENSE.txt"]) {
+    for (const file of ["index.html", "assets/app.js", "assets/font.woff2", "pdfjs-wasm/jbig2.wasm", "pdfjs-wasm/jbig2_nowasm_fallback.js", "poster-fonts/font.ttf", "poster-fonts/LICENSE.txt"]) {
       expect(filter(join(root, file), { isDirectory: () => false })).toBe(true);
     }
   });

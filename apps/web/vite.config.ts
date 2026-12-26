@@ -1,4 +1,5 @@
 import { automaticPosterThumbnails } from "./poster-thumbnails.ts";
+import { pdfjsWasmAssets } from "./pdfjs-wasm.ts";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolveDeploymentBuildMetadata } from "@rtnote/shared/deployment-metadata";
@@ -156,6 +157,7 @@ export default defineConfig({
   },
   plugins: [
     automaticPosterThumbnails(),
+    pdfjsWasmAssets(),
     tailwindcss(),
     localDevelopmentAuth(),
     publicShareMarkdownDev(),
@@ -267,6 +269,16 @@ export default defineConfig({
                 maxEntries: 4,
                 maxAgeSeconds: 30 * 24 * 60 * 60,
               },
+            },
+          },
+          {
+            // These file names carry no hash and must match the PDF.js version,
+            // so use the cached copy only offline.
+            urlPattern: ({ url }) => /^\/pdfjs-wasm\/jbig2[^/]*\.(?:wasm|js)$/.test(url.pathname),
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "rtnote-optional-pdf-decoder",
+              expiration: { maxEntries: 2 },
             },
           },
           {
