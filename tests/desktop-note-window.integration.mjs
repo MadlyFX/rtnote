@@ -289,6 +289,11 @@ try {
       assert.deepEqual(dialogs, [], "PDF export must not show a popup-blocked alert");
     } finally {
       await preview?.close().catch(() => undefined);
+      // The window outlives its page for a moment, and later steps read the
+      // page of every open window.
+      await expect.poll(() => application.evaluate(({ BrowserWindow }) => (
+        BrowserWindow.getAllWindows().every((window) => !window.webContents.isDestroyed())
+      ))).toBe(true);
       target.off("dialog", onDialog);
     }
   };
