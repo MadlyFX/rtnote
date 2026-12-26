@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { migratePlaintextApiTokensBatch } from "../apps/api/src/api-token-encryption.ts";
 import { hasBootstrapCredential } from "../apps/api/src/auth-bootstrap.ts";
 import { isUnauthenticatedAccessEnabled } from "../apps/api/src/auth-state.ts";
 import { isRTNoteAppPath } from "../apps/api/src/app-paths.ts";
@@ -196,13 +197,29 @@ console.log(`[self-hosted] storage backend: ${config.storageBackend}`);
 console.log(`[self-hosted] idle timeout: ${config.idleTimeout}s`);
 
 let shuttingDown = false;
+// Encrypt API tokens that earlier versions stored as plain text. The partial
+// index makes this a zero-row read once none are left.
+let tokenMigrationTimer;
+let tokenMigrationTick;
+const encryptStoredApiTokens = () => {
+  tokenMigrationTick = migratePlaintextApiTokensBatch(storage.db, env).then(
+    (pending) => { if (!shuttingDown && pending) tokenMigrationTimer = setTimeout(encryptStoredApiTokens, 1000); },
+    (error) => {
+      console.warn("[self-hosted] API token encryption paused", error);
+      if (!shuttingDown) tokenMigrationTimer = setTimeout(encryptStoredApiTokens, 60_000);
+    },
+  );
+};
+tokenMigrationTimer = setTimeout(encryptStoredApiTokens, 1000);
 const shutdown = async (signal) => {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[self-hosted] received ${signal}; shutting down`);
 
   try {
+    clearTimeout(tokenMigrationTimer);
     await server.stop();
+    await tokenMigrationTick;
     sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     sqlite.close();
     console.log("[self-hosted] shutdown complete");
