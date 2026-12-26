@@ -604,6 +604,32 @@ describe("desktop repository notes", () => {
     });
   });
 
+  test("an offline merge keeps image attributes and real dividers now and after reopening", async () => {
+    // Upstream rebuilt these notes from Markdown. Here the merged JSON is the
+    // source, so attributes Markdown cannot hold must survive untouched.
+    const image = (id) => ({ type: "image", attrs: { src: `/api/v1/resources/res_${id}/blob`, alt: id, width: 35 } });
+    let stored = null;
+    await withSidecar({
+      "memo.get": ({ memoId }) => ({ memo: stored?.id === memoId ? stored : {
+        id: memoId, contentJson: { type: "doc", content: [image(memoId)] },
+        contentMarkdown: `![${memoId}](/api/v1/resources/res_${memoId}/blob)`, contentText: "",
+      } }),
+      "memo.merge": ({ contentJson, contentMarkdown, contentText }) => {
+        stored = { id: "memo_local_merged", mergeSourceCount: 2, contentJson, contentMarkdown, contentText };
+        return { memo: stored };
+      },
+    }, async () => {
+      const repository = createDesktopRepository();
+      const merged = await repository.mergeMemos({ memoIds: ["a", "b"] });
+      const reopened = await repository.getMemo("memo_local_merged");
+      for (const { memo } of [merged, reopened]) {
+        expect(memo.contentJson.content.map((node) => node.type)).toEqual(["image", "rtnoteMergeDivider", "image"]);
+        expect(memo.contentJson.content[0].attrs).toMatchObject({ src: "rtnote-resource://resource/res_a", width: 35 });
+        expect(memo.contentJson.content[2].attrs).toMatchObject({ src: "rtnote-resource://resource/res_b", width: 35 });
+      }
+    }, { online: false });
+  });
+
   test("refuses to duplicate a note offline", async () => {
     await withSidecar({}, async ({ calls }) => {
       await expect(createDesktopRepository().duplicateMemo("memo-1")).rejects.toThrow("memo_duplicate_offline");

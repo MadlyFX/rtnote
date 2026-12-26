@@ -220,6 +220,7 @@ describe("desktop staged resource sync", () => {
       const release = await pauseDesktopSyncForImport();
       const result = await syncDesktopData();
       expect(result.attempted).toBe(0);
+      expect(result.paused).toBe(true);
       expect(events).not.toContain("rtnote:sync-queue-changed");
       release();
       release();
@@ -549,8 +550,8 @@ const {
   retryDesktopSyncIssue,
 } = await import("./desktop-sync.ts");
 
-// A stateful fake of the desktop sidecar outbox. Acknowledged and failed items
-// leave the queue, as they would once the sidecar schedules their next attempt.
+// A stateful fake of the desktop sidecar outbox. Failures stay on disk but
+// ordinary sync only sees pending items and failures that are due for retry.
 const runWithDesktopSidecar = async (options, run) => {
   const {
     queue: initialQueue = [],
@@ -574,10 +575,38 @@ const runWithDesktopSidecar = async (options, run) => {
   const handle = async (method, params) => {
     state.calls.push({ method, params });
     switch (method) {
-      case "sync.outbox.list": return { items: state.queue.map((item) => ({ ...item, payload: { ...item.payload } })) };
+      case "sync.outbox.list": return {
+        items: state.queue.filter((item) => params.includeConflicts
+          || item.status === "pending"
+          || (item.status === "error" && item.retryable && (!item.nextAttemptAt || Date.parse(item.nextAttemptAt) <= Date.now())))
+          .map((item) => ({ ...item, payload: { ...item.payload } })),
+      };
       case "sync.outbox.ack": state.acks.push(params); state.queue = state.queue.filter((item) => item.id !== params.id); return { ok: true };
-      case "sync.outbox.fail": state.failures.push(params); state.queue = state.queue.filter((item) => item.id !== params.id); return { ok: true };
-      case "sync.status": return status ? status(state) : { pending: state.queue.length, syncing: 0, conflict: 0, error: 0, cursor: 5, syncIdentity: "workspace-a" };
+      case "sync.outbox.fail": {
+        state.failures.push(params);
+        const item = state.queue.find((candidate) => candidate.id === params.id && candidate.version === params.version);
+        if (item) Object.assign(item, {
+          status: params.conflict ? "conflict" : "error",
+          attemptCount: item.attemptCount + 1,
+          lastErrorCode: params.errorCode,
+          retryable: params.retryable,
+          nextAttemptAt: params.nextAttemptAt,
+        });
+        return { ok: true };
+      }
+      case "sync.outbox.retry": {
+        const item = state.queue.find((candidate) => candidate.id === params.id && candidate.version === params.version && candidate.status === "error");
+        if (item) Object.assign(item, { status: "pending", retryable: true, nextAttemptAt: null });
+        return { ok: true };
+      }
+      case "sync.status": return status ? status(state) : {
+        pending: state.queue.filter((item) => item.status === "pending").length,
+        syncing: 0,
+        conflict: state.queue.filter((item) => item.status === "conflict").length,
+        error: state.queue.filter((item) => item.status === "error").length,
+        cursor: 5,
+        syncIdentity: "workspace-a",
+      };
       case "sync.apply": state.applied.push(...params.changes); return { ok: true };
       case "memo.get": {
         const memo = localMemos[params.memoId];
@@ -619,6 +648,162 @@ const quietPull = { syncChanges: async () => ({ changes: [], cursor: 5, hasMore:
 const doc = (text) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 
 describe("desktop outbox replay", () => {
+  test("retries a legacy oversized delete and handles a lost response after applying a chunk", async () => {
+    const memoIds = Array.from({ length: 205 }, (_, index) => `memo-${index}`);
+    const existing = new Set(memoIds);
+    const calls = [];
+    const lookups = [];
+    let loseResponse = true;
+    const legacyItem = {
+      id: 1, version: 1, kind: "memo.deleteBatch", entityId: "batch",
+      status: "error", lastErrorCode: "http_400", retryable: false, attemptCount: 1,
+      payload: { memoIds, permanent: false },
+    };
+    await runWithDesktopSidecar({
+      queue: [legacyItem],
+      api: {
+        ...quietPull,
+        deleteMemos: async ({ memoIds: ids, permanent }) => {
+          expect(permanent).toBe(false);
+          expect(ids.length + 3).toBeLessThanOrEqual(100);
+          calls.push(ids);
+          if (ids.some((id) => !existing.has(id))) throw new ApiRequestError("Already in trash", 400, "missing_memos");
+          ids.forEach((id) => existing.delete(id));
+          if (loseResponse && ids.includes(memoIds[179])) {
+            loseResponse = false;
+            throw new TypeError("Connection interrupted after deleting notes");
+          }
+          return { ok: true, deleted: ids.length };
+        },
+        getMemo: async (id, options) => {
+          expect(options.includeDeleted).toBe(false);
+          lookups.push(id);
+          if (!existing.has(id)) throw new ApiRequestError("Memo not found", 404, "not_found");
+          return { memo: { id, isDeleted: false } };
+        },
+      },
+    }, async (state) => {
+      expect((await syncDesktopData()).attempted).toBe(0);
+      await retryDesktopSyncIssue((await getDesktopSyncIssues()).items[0]);
+      expect(await syncDesktopData()).toMatchObject({ failed: 1, synced: 0 });
+      expect(state.acks).toEqual([]);
+      expect([...existing]).toEqual(memoIds.slice(180));
+      const [failed] = (await getDesktopSyncIssues()).items;
+      expect(failed).toMatchObject({ lastErrorCode: "network_error", retryable: true, payload: legacyItem.payload });
+
+      await retryDesktopSyncIssue(failed);
+      expect(await syncDesktopData()).toMatchObject({ failed: 0, synced: 1 });
+      expect(calls).toEqual([memoIds.slice(0, 90), memoIds.slice(90, 180), memoIds.slice(0, 90), memoIds.slice(90, 180), memoIds.slice(180)]);
+      expect(lookups).toEqual(memoIds.slice(0, 180));
+      expect(existing.size).toBe(0);
+      expect(state.acks).toHaveLength(1);
+      expect((await getDesktopSyncIssues()).items).toEqual([]);
+    });
+  });
+
+  test("retries permanent delete in D1-sized chunks while requiring notes to be in trash", async () => {
+    const memoIds = Array.from({ length: 101 }, (_, index) => `memo-${index}`);
+    const active = memoIds[100];
+    const remainingTrash = new Set(memoIds.slice(1, -1));
+    const calls = [];
+    await runWithDesktopSidecar({
+      queue: [{ id: 1, version: 1, kind: "memo.deleteBatch", entityId: "batch", payload: { memoIds, permanent: true } }],
+      api: {
+        ...quietPull,
+        deleteMemos: async ({ memoIds: ids, permanent }) => {
+          expect(permanent).toBe(true);
+          expect(ids.length + 1).toBeLessThanOrEqual(100);
+          calls.push(ids);
+          if (ids.some((id) => !remainingTrash.has(id))) throw new ApiRequestError("Not in trash", 400, "missing_memos");
+          ids.forEach((id) => remainingTrash.delete(id));
+          return { ok: true, deleted: ids.length };
+        },
+        getMemo: async (id, options) => {
+          expect(options.includeDeleted).toBe(true);
+          if (id === active) return { memo: { id, isDeleted: false } };
+          if (!remainingTrash.has(id)) throw new ApiRequestError("Memo not found", 404, "not_found");
+          return { memo: { id, isDeleted: true } };
+        },
+      },
+    }, async (state) => {
+      expect(await syncDesktopData()).toMatchObject({ failed: 1, synced: 0 });
+      expect(calls).toEqual([memoIds.slice(0, 90), memoIds.slice(1, 90), memoIds.slice(90)]);
+      expect([...remainingTrash]).toEqual(memoIds.slice(90, 100));
+      expect(state.acks).toEqual([]);
+      expect((await getDesktopSyncIssues()).items[0]).toMatchObject({ lastErrorCode: "missing_memos" });
+      remainingTrash.add(active);
+
+      await retryDesktopSyncIssue((await getDesktopSyncIssues()).items[0]);
+      expect(await syncDesktopData()).toMatchObject({ failed: 0, synced: 1 });
+      expect([...remainingTrash]).toEqual([]);
+      expect(state.acks).toHaveLength(1);
+    });
+  });
+
+  test("uploads a local merge result, remaps the editor and staged resources, then pulls changes", async () => {
+    const temporaryId = "memo_local_merge_result";
+    const merged = { id: "memo_cloud_merged", contentJson: doc("one\n\n---\n\ntwo"), contentMarkdown: "one\n\n---\n\ntwo" };
+    const mergeCalls = [];
+    const resourceMappings = [];
+    await runWithDesktopSidecar({
+      queue: [{ id: 1, version: 1, kind: "memo.merge", entityId: temporaryId, payload: { temporaryId, memoIds: ["memo-1", "memo-2"], notebookId: "nb-1", title: "" } }],
+      bridge: { remapStagedResourceMemoIds: async (mappings) => { resourceMappings.push(mappings); } },
+      api: { ...quietPull, mergeMemos: async (input) => { mergeCalls.push(input); return { memo: merged }; } },
+    }, async (state) => {
+      const result = await syncDesktopData();
+      expect(result).toMatchObject({ attempted: 1, synced: 1, failed: 0, conflicted: 0 });
+      expect(mergeCalls).toEqual([{ memoIds: ["memo-1", "memo-2"], notebookId: "nb-1", title: "" }]);
+      expect(state.acks).toEqual([{ id: 1, version: 1, remoteMemo: merged }]);
+      expect(result.memoIdMappings.get(temporaryId)).toBe(merged.id);
+      expect(state.events.indexOf("rtnote:memo-id-remapped")).toBeLessThan(state.events.indexOf("rtnote:memo-sync-acknowledged"));
+      expect(state.events).toContain("rtnote:memo-id-remapped");
+      expect(resourceMappings).toContainEqual([[temporaryId, merged.id]]);
+      expect(state.calls.some((call) => call.method === "sync.cursor.set")).toBe(true);
+      expect(state.queue).toEqual([]);
+    });
+  });
+
+  test("keeps a merge pending until every source note has a cloud id", async () => {
+    let mergeCalls = 0;
+    await runWithDesktopSidecar({
+      queue: [{ id: 1, version: 1, kind: "memo.merge", entityId: "memo_local_merge_result", payload: { memoIds: ["memo-1", "memo_local_source"], notebookId: "nb-1" } }],
+      api: { mergeMemos: async () => { mergeCalls += 1; throw new Error("Source must sync first"); } },
+    }, async (state) => {
+      expect(await syncDesktopData()).toMatchObject({ attempted: 0, synced: 0, failed: 0 });
+      expect(mergeCalls).toBe(0);
+      expect(state.queue).toHaveLength(1);
+      expect(state.acks).toEqual([]);
+      expect(state.failures).toEqual([]);
+    });
+  });
+
+  test("holds a merge back while an older edit of a source has not reached the server", async () => {
+    let mergeCalls = 0;
+    const merge = { id: 3, version: 1, kind: "memo.merge", entityId: "memo_local_merge_result", payload: { memoIds: ["memo-1", "memo-2"], notebookId: "nb-1" } };
+    const mergeMemos = async () => { mergeCalls += 1; return { memo: { id: "memo_cloud_merged", contentJson: doc("merged") } }; };
+    // The edit of memo-2 is in conflict, so ordinary sync does not list it.
+    const conflicted = { id: 2, version: 1, status: "conflict", kind: "memo.update", entityId: "memo-2", payload: { memoId: "memo-2" } };
+    let queue = [conflicted, merge];
+    const failures = [];
+    const listing = { sidecarRequest: async (method, params) => {
+      if (method === "sync.outbox.list") return { items: queue.filter((item) => params.includeConflicts || item.status !== "conflict").map((item) => ({ status: "pending", attemptCount: 0, ...item })) };
+      if (method === "sync.outbox.fail") failures.push(params);
+      if (method === "sync.outbox.ack") queue = queue.filter((item) => item.id !== params.id);
+      if (method === "sync.status") return settledStatus();
+      return { ok: true };
+    } };
+    await runWithDesktopSidecar({ bridge: listing, api: { ...quietPull, mergeMemos } }, async () => {
+      expect(await syncDesktopData()).toMatchObject({ synced: 0, failed: 1 });
+      expect(mergeCalls).toBe(0);
+      expect(failures).toMatchObject([{ id: 3, conflict: false, retryable: true, errorCode: "merge_sources_pending" }]);
+
+      // Edits queued after the merge, or for other notes, do not block it.
+      queue = [{ ...conflicted, entityId: "memo-9", payload: { memoId: "memo-9" } }, merge, { ...conflicted, id: 4 }];
+      expect(await syncDesktopData()).toMatchObject({ synced: 1, failed: 0 });
+      expect(mergeCalls).toBe(1);
+    });
+  });
+
   test("replays every supported action against the server and acknowledges it", async () => {
     const serverCalls = [];
     const record = (name, result = { ok: true }) => async (...args) => { serverCalls.push([name, ...args]); return result; };
@@ -734,15 +919,19 @@ describe("desktop outbox replay", () => {
         { id: 1, version: 1, kind: "notebook.update", entityId: "nb-1", payload: { notebookId: "nb-1", parentId: "nb_local_parent" } },
         { id: 2, version: 1, kind: "memo.delete", entityId: "memo_local_1", payload: {} },
         { id: 3, version: 1, kind: "memo.restore", entityId: "memo-2", payload: { memoId: "memo_local_2" } },
+        { id: 4, version: 1, kind: "memo.deleteBatch", entityId: "batch", payload: { memoIds: ["memo-3", "memo_local_3"] } },
+        { id: 5, version: 1, kind: "memo.move", entityId: "nb-1", payload: { memoIds: ["memo_local_3"], notebookId: "nb-1" } },
+        { id: 6, version: 1, kind: "memo.pinBatch", entityId: "batch", payload: { memoIds: ["memo_local_3"], isPinned: true } },
+        { id: 7, version: 1, kind: "notebook.delete", entityId: "nb-1", payload: { notebookId: "nb-1", notebookIds: ["nb_local_child", "nb-1"] } },
       ],
-      api: { deleteMemo: async () => { deletes += 1; }, restoreMemo: async () => { deletes += 1; } },
+      api: Object.fromEntries(["deleteMemo", "deleteMemos", "restoreMemo", "moveMemos", "updateMemo", "deleteNotebook"].map((name) => [name, async () => { deletes += 1; }])),
     }, async (state) => {
       const result = await syncDesktopData();
       expect(result.attempted).toBe(0);
       expect(deletes).toBe(0);
       expect(state.acks).toEqual([]);
       expect(state.failures).toEqual([]);
-      expect(state.queue).toHaveLength(3);
+      expect(state.queue).toHaveLength(7);
     });
   });
 

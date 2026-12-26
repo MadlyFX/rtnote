@@ -360,6 +360,36 @@ const acknowledge = async (
   await request("sync.outbox.ack", { id: item.id, version: item.version, remoteMemo, remoteNotebook, remoteTemplate });
 };
 
+const MEMO_DELETE_CHUNK_SIZE = 90;
+
+const syncMemoDeleteChunk = async (memoIds: string[], permanent: boolean) => {
+  try {
+    await api.deleteMemos({ memoIds, permanent });
+  } catch (error) {
+    if (!(error instanceof ApiRequestError) || error.status !== 400 || error.code !== "missing_memos") throw error;
+
+    // A previous attempt or another delete may already have completed some
+    // of these IDs. The server rejects the entire chunk if any are missing.
+    const remaining: string[] = [];
+    const lookupConcurrency = 8;
+    for (let offset = 0; offset < memoIds.length; offset += lookupConcurrency) {
+      const ids = memoIds.slice(offset, offset + lookupConcurrency);
+      const eligibleIds = await Promise.all(ids.map(async (memoId) => {
+        try {
+          const { memo } = await api.getMemo(memoId, { includeDeleted: permanent });
+          if (permanent && !memo.isDeleted) throw error;
+          return memoId;
+        } catch (lookupError) {
+          if (lookupError instanceof ApiRequestError && lookupError.status === 404 && lookupError.code === "not_found") return null;
+          throw lookupError;
+        }
+      }));
+      remaining.push(...eligibleIds.filter((memoId): memoId is string => memoId !== null));
+    }
+    if (remaining.length > 0) await api.deleteMemos({ memoIds: remaining, permanent });
+  }
+};
+
 const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedResourceRewrite[]) => {
   const rewrittenPayload = stagedRewrites.length > 0
     ? rewriteStagedResource(item.payload, stagedRewrites.filter((rewrite) => rewrite.memoId === String(item.payload.memoId ?? item.entityId))) as Record<string, unknown>
@@ -446,10 +476,17 @@ const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedRes
   }
 
   if (item.kind === "memo.deleteBatch") {
-    await api.deleteMemos({
-      memoIds: Array.isArray(payload.memoIds) ? payload.memoIds.filter((memoId): memoId is string => typeof memoId === "string") : [],
-      permanent: Boolean(payload.permanent),
-    });
+    const ids = Array.isArray(payload.memoIds) ? payload.memoIds : [];
+    const memoIds = [...new Set(ids.flatMap((id) => typeof id === "string" ? [id.trim()] : []))];
+    if (memoIds.length === 0 || memoIds.includes("")) {
+      throw new ApiRequestError("Invalid note IDs for batch deletion.", 400, "invalid_input");
+    }
+    const permanent = Boolean(payload.permanent);
+    // The API accepts up to 100 IDs, but D1 allows only 100 bound values per
+    // statement and the server binds up to three others beside the IDs.
+    for (let offset = 0; offset < memoIds.length; offset += MEMO_DELETE_CHUNK_SIZE) {
+      await syncMemoDeleteChunk(memoIds.slice(offset, offset + MEMO_DELETE_CHUNK_SIZE), permanent);
+    }
     await acknowledge(item);
     return null;
   }
@@ -576,6 +613,30 @@ const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedRes
   throw new Error(`Unsupported desktop sync operation: ${item.kind}`);
 };
 
+const MEMO_BATCH_KINDS = new Set(["memo.merge", "memo.move", "memo.pinBatch", "memo.deleteBatch"]);
+
+const memoIdsFromPayload = (payload: Record<string, unknown>) => (
+  Array.isArray(payload.memoIds) ? payload.memoIds.filter((memoId): memoId is string => typeof memoId === "string") : []
+);
+
+// The server merges its own copy of each source note and moves the sources to
+// the trash. An older edit that has not reached the server yet (it failed, or
+// waits on a conflict) would be missing from the merged note, so the merge
+// waits for it. It is recorded as a retryable failure rather than left pending
+// because a pending item also stops remote changes from being pulled.
+const assertMergeSourcesSynced = async (merge: DesktopOutboxItem) => {
+  const sources = new Set(memoIdsFromPayload(merge.payload));
+  const { items } = await request("sync.outbox.list", { limit: 200, includeConflicts: true });
+  const unsynced = !items.some((item) => item.id === merge.id) || items.some((item) => (
+    item.id < merge.id
+    && item.kind === "memo.update"
+    && sources.has(String(item.payload.memoId ?? item.entityId))
+  ));
+  if (unsynced) {
+    throw new ApiRequestError("A note in this merge still has unsynced changes.", 503, "merge_sources_pending");
+  }
+};
+
 const syncOutbox = async (stagedRewrites: StagedResourceRewrite[], onlyKinds?: Set<string>) => {
   let synced = 0;
   let failed = 0;
@@ -592,13 +653,21 @@ const syncOutbox = async (stagedRewrites: StagedResourceRewrite[], onlyKinds?: S
     // A local dependency has no cloud id yet. Leave the action pending until
     // its create succeeds rather than making a permanent not-found error.
     if ([item.payload.notebookId, item.payload.parentId].some((id) => typeof id === "string" && id.startsWith("nb_local_"))) continue;
-    if (item.kind !== "memo.create" && [item.entityId, item.payload.memoId].some((id) => typeof id === "string" && id.startsWith("memo_local_"))) continue;
+    if (item.kind === "notebook.delete"
+      && notebookDeleteIdsFromPayload(item.payload, item.entityId).some((id) => id.startsWith("nb_local_"))) continue;
+    // Batch actions target the ids in their payload. A merge's entityId in
+    // particular is its new result, not a source dependency.
+    const memoDependencies = MEMO_BATCH_KINDS.has(item.kind)
+      ? memoIdsFromPayload(item.payload)
+      : item.kind === "memo.create" ? [] : [item.entityId, item.payload.memoId];
+    if (memoDependencies.some((id) => typeof id === "string" && id.startsWith("memo_local_"))) continue;
     try {
+      if (item.kind === "memo.merge") await assertMergeSourcesSynced(item);
       const result = await syncOutboxItem(item, stagedRewrites);
-      if (item.kind === "memo.create" && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
+      if ((item.kind === "memo.create" || item.kind === "memo.merge") && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
         memoIdMappings.set(item.entityId, result.id);
         // Remap the live editor and advance its cloud base as soon as the
-        // create is acknowledged. Waiting for the workspace-wide sync to end
+        // create or merge is acknowledged. Waiting for the workspace-wide sync to end
         // leaves a window where the next autosave still sends revision 0.
         notifyMemoIdRemapped(new Map([[item.entityId, result.id]]));
       }
@@ -776,6 +845,7 @@ export type DesktopSyncResult = {
   synced: number;
   failed: number;
   conflicted: number;
+  paused?: boolean;
   memoIdMappings: Map<string, string>;
   syncedMemos: Map<string, DesktopRpcResponses["memo.get"]["memo"]>;
 };
@@ -819,7 +889,7 @@ export const pauseDesktopSyncForImport = async () => {
 export const syncDesktopData = () => {
   if (activeSync) return activeSync;
   if (pausedImports > 0) {
-    return Promise.resolve({ attempted: 0, synced: 0, failed: 0, conflicted: 0, memoIdMappings: new Map(), syncedMemos: new Map() });
+    return Promise.resolve({ attempted: 0, synced: 0, failed: 0, conflicted: 0, paused: true, memoIdMappings: new Map(), syncedMemos: new Map() });
   }
   activeSync = (async () => {
     const memoIdMappings = new Map<string, string>();
@@ -870,7 +940,7 @@ export const syncDesktopData = () => {
       }
       // Catch resources staged while the network sync itself was running.
       phase = "finalize_resource_remap";
-      await remapStagedResourceMemoIds(creates.memoIdMappings);
+      await remapStagedResourceMemoIds(memoIdMappings);
       lastGlobalSyncIssue = null;
       return {
         attempted: creates.attempted + outbox.attempted + stagedResources.attempted,
