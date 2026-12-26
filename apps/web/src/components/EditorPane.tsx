@@ -214,6 +214,7 @@ import {
 } from "@/lib/editor-external-link";
 import { createFileBatchQueue, processFileUploadBatch } from "@/lib/file-batch";
 import { resourceToMarkdown } from "@/lib/markdown-resource-paste";
+import { getClipboardTableOverFiles } from "@/lib/clipboard-table";
 import { pasteBlockMarkdown } from "@/lib/markdown-text-paste";
 import { MEMO_ID_REMAPPED_EVENT, MEMO_SYNC_ACKNOWLEDGED_EVENT } from "@/lib/sync-events";
 import { useStandaloneMobileEditor } from "@/hooks/useStandaloneMobileEditor";
@@ -1359,6 +1360,14 @@ const RichEditorPane = ({
 
         if (files.length === 0) {
           return pasteBlockMarkdown(view, event.clipboardData);
+        }
+
+        // Spreadsheets attach a picture of the copied cells. Paste the cells.
+        const copiedCells = getClipboardTableOverFiles(event.clipboardData, files);
+        if (copiedCells === "table") return false;
+        if (copiedCells === "single-cell") {
+          const text = event.clipboardData?.getData("text/plain").replace(/[\r\n]+$/, "");
+          return text ? view.pasteText(text) : false;
         }
 
         event.preventDefault();
