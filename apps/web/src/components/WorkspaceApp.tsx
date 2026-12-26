@@ -1,7 +1,9 @@
 import { DesktopAttachmentWritebacks } from "./attachments/DesktopAttachmentWritebacks";
 import { useNoteImport } from "@/lib/note-import/use-note-import";
 import { NotebookAppearanceDialog } from "./dialogs/NotebookAppearanceDialog";
-import type { NotebookUpdateInput } from "@rtnote/shared";
+import { getRecentNotebookUpdate, getStartupNotebookTarget, resolveStartupNotebook, type StartupNotebookPreference } from "@rtnote/shared";
+import { readStartupNotebookState, rememberWorkspaceNotebook, saveStartupNotebookPreference } from "@/lib/startup-notebook-preference";
+import { excludedNotebookIds, resolveMemoListScope, type NotebookUpdateInput } from "@rtnote/shared";
 import { startPosterClientRenderer } from "@/lib/poster-client-render";
 import {
   Suspense,
@@ -89,7 +91,7 @@ import {
 } from "@/lib/app-helpers";
 import { useBrowserBackLayer } from "@/lib/app-hooks";
 import { createFocusFullscreen } from "@/lib/focus-fullscreen";
-import { sortDesktopTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
+import { refreshMemoSummaryInLists, sortTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
 import {
   cacheMemoDetail,
   evictIdleMemoDetails,
@@ -210,6 +212,18 @@ export const WorkspaceApp = ({
     () => createLocalDataScope(getPersistentDataScopeOrigin(window.location.origin), user?.id),
     [user?.id]
   );
+  const preferenceScope = createLocalDataScope(
+    getConfiguredDesktopApiBaseUrl() || window.location.origin,
+    user?.id,
+  );
+  const [startupNotebookState] = useState(() => readStartupNotebookState(preferenceScope));
+  const [startupNotebookPreference, setStartupNotebookPreference] = useState(startupNotebookState.preference);
+  const [startupNotebookSaveFailed, setStartupNotebookSaveFailed] = useState(false);
+  const updateStartupNotebookPreference = (preference: StartupNotebookPreference) => {
+    const saved = saveStartupNotebookPreference(preferenceScope, preference);
+    setStartupNotebookSaveFailed(!saved);
+    if (saved) setStartupNotebookPreference(preference);
+  };
   const repository = useMemo(() => createRepository(localDataScope), [localDataScope]);
   const isInitialSettingsRoute = route.isSettings;
   const isInitialPluginsRoute = route.isPlugins;
@@ -222,9 +236,14 @@ export const WorkspaceApp = ({
   );
   const [desktopWorkspaceRestore] = useState(() => (
     shouldRestoreDesktopWorkspace() && !rendererRecoveryMode
-      ? readDesktopWorkspaceRestoreState()
+      ? readDesktopWorkspaceRestoreState(undefined, preferenceScope)
       : null
   ));
+  const [startupNotebookTarget, setStartupNotebookTarget] = useState(() =>
+    desktopWorkspaceRestore || isTrashRoute || isInitialMobileEditorReturn || rendererRecoveryMode
+      ? null
+      : getStartupNotebookTarget(startupNotebookState.preference, startupNotebookState.recent)
+  );
   const [activePane, setActivePane] = useState<Pane>(() => ((isInitialSettingsRoute || isInitialPluginsRoute || isInitialTemplatesRoute || isInitialExecutionCenterRoute) && !isInitialMobileEditorReturn ? "editor" : "memos"));
   const [memoView, setMemoView] = useState<MemoView>(() => (
     isTrashRoute ? "trash" : desktopWorkspaceRestore?.memoView ?? "notebook"
@@ -246,18 +265,18 @@ export const WorkspaceApp = ({
     setSelectionMoveTargetNotebookId,
   } = useWorkspaceSelection(desktopWorkspaceRestore);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const demoNotebookAutoSelectionHandledRef = useRef(false);
+  const demoNotebookAutoSelectionHandledRef = useRef(!demoMode || startupNotebookState.preference.mode !== "all");
   const [createdMemoEditId, setCreatedMemoEditId] = useState<string | null>(null);
   const pendingCreatedMemoIdRef = useRef<string | null>(null);
   const pendingQuickSwitcherMemoIdRef = useRef<string | null>(desktopWorkspaceRestore?.selectedMemoId ?? null); // also link/companion/plugin opens not yet in the list
   useEffect(() => {
-    if (!window.rtnoteDesktop?.isAvailable) return;
+    if (!window.rtnoteDesktop?.isAvailable || startupNotebookTarget) return;
     writeDesktopWorkspaceRestoreState({
       selectedMemoId,
       selectedNotebookId,
       memoView,
-    });
-  }, [memoView, selectedMemoId, selectedNotebookId]);
+    }, undefined, preferenceScope);
+  }, [memoView, preferenceScope, selectedMemoId, selectedNotebookId, startupNotebookTarget]);
   const creatingMemoSelectionRef = useRef(false);
   const createMemoInFlightRef = useRef(false);
   const memoDocumentActionIdRef = useRef(0);
@@ -568,7 +587,13 @@ export const WorkspaceApp = ({
   const [noteBodyFocusToken, setNoteBodyFocusToken] = useState(0);
   const [search, setSearch] = useState("");
   const [memoFilterMode, setMemoFilterMode] = useState<MemoFilterMode>("all");
-  const [memoSortMode, setMemoSortMode] = useState<MemoSortMode>(readMemoSortPreference);
+  // Each notebook remembers its own order; every other view shares one.
+  const sortNotebookId = memoView === "notebook" && !selectedTag ? selectedNotebookId : null;
+  const [sessionSortModes, setSessionSortModes] = useState(new Map<string | null, MemoSortMode>());
+  const memoSortMode = useMemo(
+    () => sessionSortModes.get(sortNotebookId) ?? readMemoSortPreference(sortNotebookId, sessionSortModes.get(null)),
+    [sessionSortModes, sortNotebookId],
+  );
   const [mobileEditorReturnPreview, setMobileEditorReturnPreview] = useState<MobileEditorReturnPreview | null>(() =>
     readMobileEditorReturnPreview(route.mobileEditorReturnMemoId)
   );
@@ -711,7 +736,7 @@ export const WorkspaceApp = ({
 
   const notebooksQuery = useQuery({
     queryKey: ["notebooks"],
-    queryFn: () => repository.listNotebooks(),
+    queryFn: () => repository.listNotebooks(startupNotebookTarget),
     networkMode: "offlineFirst",
   });
 
@@ -738,6 +763,25 @@ export const WorkspaceApp = ({
 
   const notebooks = notebooksQuery.data?.notebooks ?? [];
   useEffect(() => {
+    if (!startupNotebookTarget) return;
+    if (selectedNotebookId || selectedMemoId || pendingQuickSwitcherMemoIdRef.current || selectedTag || memoView !== "notebook") {
+      setStartupNotebookTarget(null);
+      return;
+    }
+    const target = resolveStartupNotebook(startupNotebookTarget,
+      notebooksQuery.isSuccess && !notebooksQuery.isFetching ? notebooks : undefined);
+    if (target === undefined && !notebooksQuery.isError) return;
+    setSelectedNotebookId(target ?? null);
+    setStartupNotebookTarget(null);
+  }, [memoView, notebooks, notebooksQuery.isError, notebooksQuery.isFetching, notebooksQuery.isSuccess,
+    selectedMemoId, selectedNotebookId, selectedTag, setSelectedNotebookId, startupNotebookTarget]);
+
+  useEffect(() => {
+    const recent = getRecentNotebookUpdate(memoView, selectedTag, notebooks.find(({ id }) => id === selectedNotebookId));
+    if (recent !== undefined) rememberWorkspaceNotebook(preferenceScope, recent);
+  }, [memoView, notebooks, preferenceScope, selectedNotebookId, selectedTag]);
+  useEffect(() => {
+    if (!demoMode) return;
     // The seeded example notes live in one English notebook (stored slug/id).
     const preferredNotebookId = notebooks.find((notebook) => notebook.slug === "feature-demos")?.id
       ?? "nb_demo_features_en";
@@ -1113,11 +1157,31 @@ export const WorkspaceApp = ({
     () => (selectedNotebookId && !selectedTag ? getNotebookScopeIds(notebooks, selectedNotebookId, showDescendantNotes) : []),
     [notebooks, selectedNotebookId, selectedTag, showDescendantNotes]
   );
+  const listScope = resolveMemoListScope({
+    scope: memoView === "notebook" ? "all-notes" : undefined,
+    notebookId: selectedNotebookId, q: search, tag: selectedTag,
+  });
+  const hiddenNotebookIds = useMemo(() => excludedNotebookIds("all-notes", notebooks), [notebooks]);
+  const hiddenNotebookKey = JSON.stringify(hiddenNotebookIds);
+  useEffect(() => {
+    if (!notebooksQuery.isSuccess) return;
+    queryClient.removeQueries({
+      queryKey: ["memos"], type: "inactive",
+      predicate: ({ queryKey }) => queryKey[8] === "all-notes" && JSON.stringify(queryKey[9]) !== hiddenNotebookKey,
+    });
+  }, [hiddenNotebookKey, notebooksQuery.isSuccess, queryClient]);
+
   const memosQuery = useInfiniteQuery({
     // Repository reads can resolve from IndexedDB without a network request.
     networkMode: "offlineFirst",
-    queryKey: ["memos", memoView, selectedNotebookId, search, memoFilterMode, memoSortMode, selectedNotebookScopeIds, selectedTag],
+    // memo-list-cache reads this key by position.
+    queryKey: [
+      "memos", memoView, selectedNotebookId, search, memoFilterMode, memoSortMode, selectedNotebookScopeIds, selectedTag,
+      listScope, listScope ? hiddenNotebookIds : undefined,
+    ],
+    enabled: !startupNotebookTarget,
     queryFn: ({ pageParam }) => repository.listMemos({
+        scope: listScope,
         includeTotal: !pageParam,
         cursor: pageParam,
         notebookId: memoView === "notebook" && !selectedTag ? selectedNotebookId : null,
@@ -1158,7 +1222,7 @@ export const WorkspaceApp = ({
 
     const loadedMemos = Array.from(memoMap.values());
     return window.rtnoteDesktop?.isAvailable && (memoSortMode === "title-asc" || memoSortMode === "title-desc")
-      ? sortDesktopTitleMemoSummaries(loadedMemos, memoSortMode)
+      ? sortTitleMemoSummaries(loadedMemos, memoSortMode)
       : loadedMemos;
   }, [memosQuery.data?.pages, mobileEditorReturnPreview, memoSortMode]);
   const totalMemoCount = memosQuery.data?.pages[0]?.totalCount ?? memos.length;
@@ -1194,6 +1258,12 @@ export const WorkspaceApp = ({
       clearPendingMemoSelection();
     }
   }, [showDescendantNotes, clearMemoSelection, clearPendingMemoSelection]);
+
+  useEffect(() => {
+    // Bulk actions must not reach notes that just left All notes. A direct
+    // notebook view still lists them, so its selection stays.
+    if (listScope) clearMemoSelection();
+  }, [hiddenNotebookKey, listScope, clearMemoSelection]);
 
   useEffect(() => {
     if (!rendererRecoveryMode) return;
@@ -1238,7 +1308,7 @@ export const WorkspaceApp = ({
         accepted = true;
       }
       if (accepted) {
-        updateMemoSummaryInLists(queryClient, memoToSummary(memo));
+        refreshMemoSummaryInLists(queryClient, memoToSummary(memo));
       }
     };
 
@@ -1260,6 +1330,7 @@ export const WorkspaceApp = ({
   });
 
   const updateNotebookMutation = useMutation({
+    networkMode: "always",
     mutationFn: ({
       notebookId,
       payload,
@@ -1267,9 +1338,12 @@ export const WorkspaceApp = ({
       notebookId: string;
       payload: NotebookUpdateInput;
     }) => repository.updateNotebook(notebookId, payload),
-    onSuccess: async (data) => {
-      if (data?.notebook) {
-        await putLocalNotebook(localDataScope, data.notebook);
+    onSuccess: async (data, { payload }) => {
+      if (payload.hiddenFromAllNotes !== undefined) {
+        queryClient.setQueryData<{ notebooks: Notebook[] }>(["notebooks"], (current) => current && ({
+          notebooks: current.notebooks.map((book) => book.id === data.notebook.id
+            ? { ...book, hiddenFromAllNotes: data.notebook.hiddenFromAllNotes } : book),
+        }));
       }
       await queryClient.invalidateQueries({ queryKey: ["notebooks"] });
     },
@@ -1686,6 +1760,19 @@ export const WorkspaceApp = ({
 
   const handleRenameNotebook = (notebook: Notebook) => {
     setNotebookNameDialog({ mode: "rename", notebook });
+  };
+
+  const handleToggleAllNotes = async (notebook: Notebook) => {
+    const hiddenFromAllNotes = !notebook.hiddenFromAllNotes;
+    const title = t(hiddenFromAllNotes ? "notebookTree.hideFromAllNotes" : "notebookTree.showInAllNotes");
+    if (listScope && hiddenFromAllNotes && selectedMemo?.notebookId === notebook.id
+      && pendingEditorSaveRef.current && !await pendingEditorSaveRef.current()) {
+      setAppNoticeDialog({ title, description: t("notebookTree.noteSaveFailed") });
+      return;
+    }
+    updateNotebookMutation.mutate({ notebookId: notebook.id, payload: { hiddenFromAllNotes } }, {
+      onError: () => setAppNoticeDialog({ title, description: t("notebookTree.visibilitySaveFailed") }),
+    });
   };
 
   const handleSubmitNotebookName = (name: string) => {
@@ -2542,7 +2629,9 @@ export const WorkspaceApp = ({
     setActivePane("memos");
   };
 
-  const handleSelectAllMemos = () => {
+  const handleSelectAllMemos = (remember = true) => {
+    setStartupNotebookTarget(null);
+    if (remember) rememberWorkspaceNotebook(preferenceScope, null);
     // An explicit All notes selection takes precedence over the startup default.
     demoNotebookAutoSelectionHandledRef.current = true;
     clearPendingMemoSelection();
@@ -2560,6 +2649,8 @@ export const WorkspaceApp = ({
   };
 
   const handleMobileHome = () => {
+    setStartupNotebookTarget(null);
+    if (memoView === "notebook" && !selectedTag) rememberWorkspaceNotebook(preferenceScope, null);
     clearPendingMemoSelection();
     navigateWorkspaceHome();
     if (memoView === "trash") {
@@ -2701,8 +2792,8 @@ export const WorkspaceApp = ({
 
   const handleSortModeChange = (mode: MemoSortMode) => {
     if (mode !== memoSortMode) clearPendingMemoSelection();
-    setMemoSortMode(mode);
-    writeMemoSortPreference(mode);
+    setSessionSortModes((previous) => new Map(previous).set(sortNotebookId, mode));
+    writeMemoSortPreference(mode, sortNotebookId);
   };
 
   const clearHiddenMobileSearch = () => {
@@ -3445,7 +3536,8 @@ export const WorkspaceApp = ({
             {(isDesktop || visibleActivePane === "notebooks") && (
               <Suspense fallback={<PaneLoadingFallback label={t("workspace.loading.notebooks")} />}>
                 <NotebookPane
-                  repository={repository}
+                  notebooks={notebooks}
+                  isLoading={notebooksQuery.isLoading}
                   authRequired={authRequired}
                   user={user}
                   selectedNotebookId={selectedNotebookId}
@@ -3457,6 +3549,7 @@ export const WorkspaceApp = ({
                   onCreateNotebook={handleCreateNotebook}
                   onRenameNotebook={handleRenameNotebook}
                   onEditNotebookAppearance={setAppearanceNotebook}
+                  onToggleAllNotes={handleToggleAllNotes}
                   onDeleteNotebook={handleDeleteNotebook}
                   onMoveNotebook={handleMoveNotebook}
                   onMoveMemos={handleMoveDraggedMemos}
@@ -3552,7 +3645,7 @@ export const WorkspaceApp = ({
               onSortModeChange={handleSortModeChange}
               onLoadMoreMemos={handleLoadMoreMemos}
               canCreateMemo={canCreateMemo}
-              isLoading={memosQuery.isLoading}
+              isLoading={Boolean(startupNotebookTarget) || memosQuery.isLoading}
               isRefreshing={memosQuery.isFetching}
               isError={memosQuery.isError}
               isCreating={createMemoMutation.isPending}
@@ -3590,8 +3683,8 @@ export const WorkspaceApp = ({
                 setSelectedMemoId(null);
                 setActivePane("memos");
               }}
-              onBackFromTrash={handleSelectAllMemos}
-              onClearTag={handleSelectAllMemos}
+              onBackFromTrash={() => handleSelectAllMemos(false)}
+              onClearTag={() => handleSelectAllMemos(false)}
               onOpenMemo={(memoId) => {
                 focusDetachedMemo(memoId);
                 clearPendingMemoSelection();
@@ -3709,6 +3802,12 @@ export const WorkspaceApp = ({
                     onClose={handleCloseSettings}
                     onOpenTemplates={handleOpenTemplates}
                     onOpenMemo={handleOpenPluginNote}
+                    startupNotebook={{
+                      preference: startupNotebookPreference,
+                      notebooks: notebooksQuery.data?.notebooks,
+                      onChange: updateStartupNotebookPreference,
+                      saveFailed: startupNotebookSaveFailed,
+                    }}
                     imageCompressionEnabled={imageCompressionEnabled}
                     onImageCompressionChange={setImageCompressionEnabled}
                     shortcutSettings={shortcutSettings}

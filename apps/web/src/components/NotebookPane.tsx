@@ -68,7 +68,6 @@ import {
   writeNotebookTreeCollapsedIdsPreference,
   writeNotebookSortPreference,
 } from "@/lib/app-helpers";
-import type { RTNoteRepository } from "@/lib/repository";
 import type { RTNotePluginHost } from "@/lib/plugins/plugin-host";
 import { statusSettleMotion } from "@/lib/motion";
 import { DesktopUpdateNotice } from "./DesktopUpdateNotice";
@@ -544,7 +543,8 @@ const SyncStatusBar = ({
 };
 
 export const NotebookPane = ({
-  repository,
+  notebooks,
+  isLoading,
   user,
   view,
   selectedNotebookId,
@@ -552,6 +552,7 @@ export const NotebookPane = ({
   onCreateNotebook,
   onRenameNotebook,
   onEditNotebookAppearance,
+  onToggleAllNotes,
   onDeleteNotebook,
   onMoveNotebook,
   onMoveMemos,
@@ -579,7 +580,8 @@ export const NotebookPane = ({
   onToggleCollapsed,
   collapseShortcutLabel,
 }: {
-  repository: RTNoteRepository;
+  notebooks: Notebook[];
+  isLoading: boolean;
   user: AuthUser | null;
   view: string;
   selectedNotebookId: string | null;
@@ -587,6 +589,7 @@ export const NotebookPane = ({
   onCreateNotebook: (parentId?: string | null) => void;
   onRenameNotebook: (notebook: Notebook) => void;
   onEditNotebookAppearance: (notebook: Notebook) => void;
+  onToggleAllNotes: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
   onMoveNotebook: (notebookId: string, targetNotebookId: string, position: NotebookDropPosition) => void;
   onMoveMemos: (memoIds: string[], targetNotebookId: string) => void;
@@ -692,13 +695,6 @@ export const NotebookPane = ({
     notebookDragScrollFrameRef.current = window.requestAnimationFrame(tick);
   };
 
-  const notebooksQuery = useQuery({
-    queryKey: ["notebooks"],
-    queryFn: () => repository.listNotebooks(),
-    networkMode: "offlineFirst",
-  });
-
-  const notebooks = notebooksQuery.data?.notebooks ?? [];
   const notebookSortOptions = useMemo(() => getNotebookSortOptions(t), [t]);
   const notebookSharesQuery = useQuery({
     queryKey: ["notebook-shares", getConfiguredDesktopApiBaseUrl(), user?.id],
@@ -709,7 +705,6 @@ export const NotebookPane = ({
   });
   const sharedNotebookIds = useMemo(() => new Set(notebookSharesQuery.data?.shares.map(share => share.notebookId) ?? []), [notebookSharesQuery.data]);
   const tree = useMemo(() => buildNotebookTree(notebooks, getNotebookSortComparator(notebookSortMode)), [notebooks, notebookSortMode]);
-  const isLoading = notebooksQuery.isLoading;
   const activeNotebookSortLabel = notebookSortOptions.find((option) => option.value === notebookSortMode)?.label ?? t("options.notebookSort.nameAsc");
 
   useEffect(() => {
@@ -956,6 +951,7 @@ export const NotebookPane = ({
                 onCreateNotebook={onCreateNotebook}
                 onRenameNotebook={onRenameNotebook}
               onEditNotebookAppearance={onEditNotebookAppearance}
+              onToggleAllNotes={onToggleAllNotes}
                 onDeleteNotebook={onDeleteNotebook}
                 onMoveNotebook={handleMoveNotebook}
                 onMoveMemos={onMoveMemos}

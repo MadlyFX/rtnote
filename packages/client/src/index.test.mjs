@@ -612,6 +612,8 @@ const jsonEndpointCases = [
   ["deleteTag", ["a b"], "DELETE", "/api/v1/tags/a%20b", undefined],
   ["listApiTokens", [], "GET", "/api/v1/api-tokens", undefined],
   ["createApiToken", [{ name: "CI", scopes: ["read:memos"], expiresAt: null }], "POST", "/api/v1/api-tokens", { name: "CI", scopes: ["read:memos"], expiresAt: null }],
+  ["createApiToken", [{ name: "CI", scopes: ["read:memos"], notebookIds: ["nb_1"] }], "POST", "/api/v1/api-tokens", { name: "CI", scopes: ["read:memos"], notebookIds: ["nb_1"] }],
+  ["updateApiToken", ["tok_1", { name: "CI2", notebookIds: ["nb_1"] }], "PATCH", "/api/v1/api-tokens/tok_1", { name: "CI2", notebookIds: ["nb_1"] }],
   ["revokeApiToken", ["tok_1"], "DELETE", "/api/v1/api-tokens/tok_1", undefined],
   ["getImportCapabilities", [], "GET", "/api/v1/imports/capabilities", undefined],
   ["importMemos", [{ memos: [] }], "POST", "/api/v1/imports/memos", { memos: [] }],
@@ -709,6 +711,7 @@ describe("RTNote client endpoint contract", () => {
       ["deleteNotebook", [id], `/api/v1/notebooks/${encoded}`],
       ["restoreNotebook", [id], `/api/v1/notebooks/${encoded}/restore`],
       ["revokeApiToken", [id], `/api/v1/api-tokens/${encoded}`],
+      ["updateApiToken", [id, { name: "x" }], `/api/v1/api-tokens/${encoded}`],
       ["updateTemplate", [id, { name: "x" }], `/api/v1/templates/${encoded}`],
       ["useTemplate", [id, "nb"], `/api/v1/templates/${encoded}/use`],
       ["deleteTemplate", [id], `/api/v1/templates/${encoded}`],
@@ -1000,5 +1003,56 @@ describe("RTNote client JSON resource restore", () => {
       ["POST", "/api/v1/restores/json/resources/res_1/uploads"],
       ["DELETE", "/api/v1/resource-uploads/up%201"],
     ]);
+  });
+});
+
+describe("MCP OAuth client endpoints", () => {
+  test("queries client-metadata, authorizes, lists grants, and revokes grants", async () => {
+    const calls = [];
+    const client = createRTNoteClient({
+      baseUrl: "https://notes.example",
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), method: init?.method ?? "GET", body: init?.body });
+        return jsonResponse({});
+      },
+    });
+
+    await client.getMcpOAuthClientMetadata({
+      clientId: "https://claude.ai/oauth/client-metadata.json",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      codeChallenge: "challenge_0123456789012345678901234567890123456789",
+      codeChallengeMethod: "S256",
+      resource: "https://notes.example/mcp",
+      scope: "mcp:read",
+    });
+    await client.submitMcpOAuthAuthorize({
+      clientId: "https://claude.ai/oauth/client-metadata.json",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      state: "st_123",
+      codeChallenge: "challenge_0123456789012345678901234567890123456789",
+      codeChallengeMethod: "S256",
+      decision: "approve",
+      scopes: ["read:memos"],
+      notebookIds: null,
+    });
+    await client.listMcpOAuthGrants();
+    await client.revokeMcpOAuthGrant("oauth/grant 1");
+
+    expect(calls[0].method).toBe("GET");
+    expect(new URL(calls[0].url).pathname).toBe("/api/v1/oauth/client-metadata");
+    expect(new URL(calls[0].url).searchParams.get("code_challenge_method")).toBe("S256");
+    expect(new URL(calls[0].url).searchParams.get("scope")).toBe("mcp:read");
+    expect(calls[1]).toMatchObject({
+      url: "https://notes.example/api/v1/oauth/authorize",
+      method: "POST",
+    });
+    expect(calls[2]).toMatchObject({
+      url: "https://notes.example/api/v1/oauth/grants",
+      method: "GET",
+    });
+    expect(calls[3]).toMatchObject({
+      url: "https://notes.example/api/v1/oauth/grants/oauth%2Fgrant%201",
+      method: "DELETE",
+    });
   });
 });

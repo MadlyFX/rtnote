@@ -19,9 +19,13 @@ const chooseSort = async (page: Page, label: string) => {
   await page.getByRole("menuitem", { name: label, exact: true }).click();
 };
 
+// A notebook keeps its own order; All notes uses the shared one.
+const openAllNotes = (page: Page) => page.getByRole("button", { name: ui.notebookPane.allMemos, exact: true }).click();
+
 for (const [mode, label] of modes) {
   test(`remembers ${mode} when the workspace reopens`, async ({ page }) => {
     await page.goto("/");
+    await openAllNotes(page);
     await chooseSort(page, label);
     await expect.poll(() => page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(mode);
 
@@ -33,6 +37,7 @@ for (const [mode, label] of modes) {
       }
     });
     await page.reload();
+    await openAllNotes(page);
     await expect(await openSort(page)).toHaveText(format(ui.memoList.sortTitle, { label }));
     // A populated local mirror can satisfy the list without an HTTP query.
     expect(requestedSorts.every(value => value === mode)).toBe(true);
@@ -58,11 +63,11 @@ test("keeps in-session sorting usable when preference storage is blocked", async
     const get = Storage.prototype.getItem;
     const set = Storage.prototype.setItem;
     Storage.prototype.getItem = function(name) {
-      if (name === key) throw new DOMException("Blocked", "SecurityError");
+      if (name === key || name.startsWith(`${key}.`)) throw new DOMException("Blocked", "SecurityError");
       return get.call(this, name);
     };
     Storage.prototype.setItem = function(name, value) {
-      if (name === key) throw new DOMException("Blocked", "SecurityError");
+      if (name === key || name.startsWith(`${key}.`)) throw new DOMException("Blocked", "SecurityError");
       set.call(this, name, value);
     };
   }, storageKey);

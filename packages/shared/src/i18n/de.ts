@@ -915,6 +915,10 @@ export const de = {
     }
   },
   "notebookTree": {
+    "hideFromAllNotes": "In „Alle Notizen“ ausblenden",
+    "showInAllNotes": "In „Alle Notizen“ anzeigen",
+    "visibilitySaveFailed": "Die Sichtbarkeit des Notizbuchs konnte nicht gespeichert werden.",
+    "noteSaveFailed": "Die geöffnete Notiz konnte nicht gespeichert werden. Speichere sie, bevor du dieses Notizbuch ausblendest.",
     "dragNotebook": "Notizbuch „{{name}}“ verschieben",
     "expandCollapse": "Ausklappen/Einklappen",
     "collapse": "{{name}} einklappen",
@@ -1069,6 +1073,15 @@ export const de = {
     },
     "imageCompressionTitle": "Notizbilder komprimieren",
     "imageCompressionAria": "Notizbilder komprimieren",
+    "startupNotebook": {
+      "title": "Standardnotizbuch beim Start",
+      "all": "Alle Notizen",
+      "last": "Zuletzt geöffnetes Notizbuch",
+      "specific": "Bestimmtes Notizbuch",
+      "chooseNotebook": "Notizbuch auswählen",
+      "missing": "Dieses Notizbuch ist nicht verfügbar. Beim Start werden alle Notizen geöffnet.",
+      "saveFailed": "Die Einstellung für das Startnotizbuch konnte nicht gespeichert werden.",
+    },
     "showDescendantNotesTitle": "Notizen aus Unter-Notizbüchern anzeigen",
     "showDescendantNotesAria": "Notizen aus Unter-Notizbüchern in übergeordneten Notizbüchern anzeigen",
     "loginItem": {
@@ -3251,7 +3264,11 @@ export const de = {
       },
       "legacy-custom": {
         "label": "Benutzerdefinierter Alt-Zugriff"
-      }
+      },
+      custom: {
+        label: "Ausgewählte Notizbücher",
+        description: "Nur Zugriff auf die unten gewählten Notizbücher und alles darin.",
+      },
     },
     "loadingTokens": "Tokens werden geladen...",
     "emptyTokens": "Keine API-Tokens",
@@ -3262,6 +3279,27 @@ export const de = {
     "legacyTokenCannotCopy": "Altes Token kann nicht kopiert werden",
     "legacyConfigCannotCopy": "MCP-Konfiguration kann für alte Tokens nicht kopiert werden",
     "deleteToken": "Token löschen",
+    editToken: "Token bearbeiten",
+    editTokenTitle: "Token „{{name}}“ bearbeiten",
+    notebookAccessHint: "Ausgewählte Notizbücher: {{count}}",
+    notebookAccessEmpty: "Noch keine Notizbücher.",
+    notebookAccessSummary: "Notizbücher: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Keine Notizbücher (kein Zugriff)",
+    notebookBulkSelect: "Alle auswählen",
+    notebookBulkClear: "Auswahl aufheben",
+    notebookInherited: "enthalten",
+    notebookAccessLevelTitle: "Was das Token darf",
+    notebookAccessLevelDescription: "Gilt für alle ausgewählten Notizbücher. Andere Notizbücher, auch neue, bleiben für dieses Token verborgen.",
+    notebookAccessLevel: {
+      read: {
+        label: "Nur lesen",
+        description: "Notizen und Anhänge in den ausgewählten Notizbüchern lesen.",
+      },
+      write: {
+        label: "Lesen und schreiben",
+        description: "Notizen in den ausgewählten Notizbüchern lesen, erstellen, bearbeiten und löschen.",
+      },
+    },
     "description": "Autorisieren Sie Web Clipper, MCP-Dienste und KI-Agenten für den Zugriff auf Ihre Notizen.",
     "namePlaceholder": "Token-Name (z. B. Chrome Clipper oder Claude Desktop)",
     "createToken": "Token erstellen",
@@ -3278,6 +3316,34 @@ export const de = {
       "write:resources": "Anhänge verwalten",
       "read:tags": "Tags lesen",
       "write:tags": "Tags verwalten",
+    },
+    "oauthGrants": {
+      "title": "Verbundene Apps",
+      "empty": "Noch keine Apps verbunden. Apps mit Anmeldung, zum Beispiel Claude im Web, fragen nach Ihrer Zustimmung, wenn Sie dort die obige MCP-Adresse hinzufügen.",
+      "loading": "Verbundene Apps werden geladen...",
+      "loadFailed": "Die verbundenen Apps konnten nicht geladen werden.",
+      "revoke": "Trennen",
+      "revokeConfirmTitle": "„{{name}}“ trennen?",
+      "revokeConfirmDescription": "Die App verliert sofort den Zugriff auf Ihre Notizen. Sie können sie aus der App heraus erneut verbinden.",
+      "createdAtLabel": "Verbunden {{time}}"
+    },
+    "oauthAuthorize": {
+      "title": "App verbinden",
+      "subtitle": "{{host}} möchte Ihre Notizen verwenden. Legen Sie fest, was erlaubt ist.",
+      "verifying": "App wird geprüft...",
+      "invalidTitle": "Diese Anfrage kann nicht genehmigt werden",
+      "invalidParams": "Der Link ist unvollständig. Beginnen Sie erneut in der App, die Sie verbinden möchten.",
+      "accountLabel": "Ihr Konto",
+      "clientHostLabel": "Adresse der App (geprüft)",
+      "clientNameLabel": "Von der App angegebener Name (nicht geprüft)",
+      "redirectUriLabel": "Der Zugriff geht an",
+      "deviceNotice": "Der Zugriff geht an ein Programm auf diesem Gerät. Fahren Sie nur fort, wenn Sie die Verbindung gerade selbst gestartet haben.",
+      "permissionsTitle": "Erlaubter Zugriff",
+      "deny": "Ablehnen",
+      "approve": "Zugriff erlauben",
+      "redirecting": "Zurück zur App...",
+      "returnToWorkspace": "Zurück zu den Notizen",
+      "errorGeneric": "Die App konnte nicht verbunden werden. Versuchen Sie es erneut."
     }
   },
   "advancedPlay": {

@@ -3,7 +3,8 @@ import { MutationObserver, QueryClient, onlineManager } from "@tanstack/react-qu
 import { readFileSync } from "node:fs";
 
 const workspaceSource = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8");
-const notebookPaneSource = readFileSync(new URL("./NotebookPane.tsx", import.meta.url), "utf8");
+const notebookListOptions = workspaceSource.match(/const notebooksQuery = useQuery\(\{([\s\S]*?)\}\);/)?.[1];
+const notebookListNetworkMode = notebookListOptions?.match(/networkMode:\s*"([^"]+)"/)?.[1];
 const editorSource = readFileSync(new URL("./EditorPane.tsx", import.meta.url), "utf8");
 const searchControllerSource = readFileSync(new URL("./editor/useEditorNoteSearchController.ts", import.meta.url), "utf8");
 const queuedSyncSource = readFileSync(new URL("../hooks/useWorkspaceQueuedSync.ts", import.meta.url), "utf8");
@@ -12,9 +13,8 @@ const desktopSyncSource = readFileSync(new URL("../lib/desktop-sync.ts", import.
 describe("desktop create-note wiring", () => {
   test("creates a notebook offline once and refreshes the local notebook list", async () => {
     const createOptions = workspaceSource.match(/const createNotebookMutation = useMutation\(\{([\s\S]*?)onSuccess:/)?.[1];
-    const listOptions = notebookPaneSource.match(/const notebooksQuery = useQuery\(\{([\s\S]*?)\}\);/)?.[1];
     const mutationNetworkMode = createOptions?.match(/networkMode: "([^"]+)"/)?.[1];
-    const queryNetworkMode = listOptions?.match(/networkMode: "([^"]+)"/)?.[1];
+    expect(notebookListNetworkMode).toBe("offlineFirst");
     const client = new QueryClient();
     const queryKey = ["notebooks"];
     const notebooks = [{ id: "parent" }];
@@ -29,7 +29,7 @@ describe("desktop create-note wiring", () => {
       },
       onSuccess: () => client.fetchQuery({
         queryKey,
-        networkMode: queryNetworkMode,
+        networkMode: notebookListNetworkMode,
         queryFn: () => ({ notebooks: [...notebooks] }),
       }),
     });

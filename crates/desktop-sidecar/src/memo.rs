@@ -459,6 +459,18 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
         .unwrap_or("")
         .trim()
         .to_owned();
+    // Mirrors resolveMemoListScope: a notebook, search, tag or trash wins.
+    let all_notes = params.get("scope").and_then(Value::as_str) == Some("all-notes")
+        && notebook_ids_json == "[]"
+        && notebook_id.is_none()
+        && q.is_empty()
+        && tag.is_empty()
+        && !trash;
+    let hidden = if all_notes {
+        " AND m.notebook_id NOT IN (SELECT notebook_id FROM all_notes_hidden_notebooks WHERE user_id = 'local')"
+    } else {
+        ""
+    };
     let filter = match params.get("filter").and_then(Value::as_str) {
         Some("pinned") => " AND m.is_pinned = 1",
         Some("tagged") => " AND json_array_length(m.tags_json) > 0",
@@ -467,11 +479,13 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
     };
     let order = match params.get("sort").and_then(Value::as_str) {
         Some("created-desc") => "m.created_at DESC, m.id DESC",
+        // Notes without a stored key (trash, or older than migration 0097)
+        // get the same key from the view.
         Some("title-asc") => {
-            "COALESCE(m.title, m.excerpt) COLLATE NOCASE ASC, m.updated_at DESC, m.id DESC"
+            "COALESCE((SELECT sort_key FROM memo_title_feed WHERE id = m.id), (SELECT sort_key FROM memo_title_keys WHERE id = m.id)) ASC, m.created_at DESC, m.id DESC"
         }
         Some("title-desc") => {
-            "COALESCE(m.title, m.excerpt) COLLATE NOCASE DESC, m.updated_at DESC, m.id DESC"
+            "COALESCE((SELECT sort_key FROM memo_title_feed WHERE id = m.id), (SELECT sort_key FROM memo_title_keys WHERE id = m.id)) DESC, m.created_at DESC, m.id DESC"
         }
         _ if trash => "m.deleted_at DESC, m.id DESC",
         _ => "m.is_pinned DESC, m.updated_at DESC, m.id DESC",
@@ -493,7 +507,7 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
             AND (?5 = '' OR EXISTS (
                 SELECT 1 FROM json_each(m.tags_json) AS memo_tag
                 WHERE LOWER(TRIM(CAST(memo_tag.value AS TEXT))) = LOWER(?5)
-            )){filter}",
+            )){filter}{hidden}",
         legacy_untitled = LEGACY_DEFAULT_MEMO_TITLE,
         untitled = DEFAULT_MEMO_TITLE,
     );
@@ -825,4 +839,128 @@ pub(crate) fn restore_memo_revision(
         }),
     )?;
     memo_value(database, &memo_id, true).map(|memo| json!({ "memo": memo }))
+}
+
+#[cfg(test)]
+mod title_order_tests {
+    use super::*;
+
+    const SCHEMA: &str = "CREATE TABLE memos (
+            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL DEFAULT 'ws', notebook_id TEXT NOT NULL,
+            title TEXT, excerpt TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]',
+            is_pinned INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0,
+            is_deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '2026',
+            updated_at TEXT NOT NULL DEFAULT '2026', deleted_at TEXT);
+        CREATE TABLE memo_contents (memo_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 1,
+            content_markdown TEXT NOT NULL DEFAULT '', content_text TEXT NOT NULL DEFAULT '');";
+
+    fn insert(database: &Connection, id: &str, title: Option<&str>) {
+        database
+            .execute(
+                "INSERT INTO memos (id, notebook_id, title) VALUES (?1, 'nb', ?2)",
+                rusqlite::params![id, title],
+            )
+            .unwrap();
+        database
+            .execute("INSERT INTO memo_contents (memo_id) VALUES (?1)", [id])
+            .unwrap();
+    }
+
+    #[test]
+    fn pages_numbered_titles_naturally_with_and_without_stored_keys() {
+        let database = Connection::open_in_memory().unwrap();
+        database.execute_batch(SCHEMA).unwrap();
+        // Stored before the upgrade, so they have no key of their own.
+        insert(&database, "a", Some("Chapter 2"));
+        insert(&database, "b", Some("Chapter 10"));
+        database
+            .execute_batch(include_str!("../../../migrations/0097_memo_title_order.sql"))
+            .unwrap();
+        insert(&database, "c", Some("chapter 9"));
+        insert(&database, "d", None);
+
+        for (sort, expected) in [
+            ("title-asc", ["a", "c", "b", "d"]),
+            ("title-desc", ["d", "b", "c", "a"]),
+        ] {
+            let mut ids = Vec::new();
+            for offset in [0, 2] {
+                let page = list_memos(
+                    &database,
+                    &json!({ "sort": sort, "offset": offset, "limit": 2 }),
+                )
+                .unwrap();
+                for memo in page["memos"].as_array().unwrap() {
+                    ids.push(memo["id"].as_str().unwrap().to_owned());
+                }
+            }
+            assert_eq!(ids, expected);
+        }
+    }
+    #[test]
+    fn all_notes_scope_leaves_out_hidden_notebooks_but_search_and_tags_still_find_them() {
+        let root = std::env::temp_dir().join(now_id("rtnote-all-notes-test"));
+        let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        let db = crate::database::open_database(&root, &migrations).unwrap();
+        db.execute_batch(
+            "INSERT INTO notebooks(id,name,parent_id) VALUES ('parent','Journal',NULL), ('child','Reading','parent');
+             WITH RECURSIVE seed(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seed WHERE i<60)
+             INSERT INTO memos(id,notebook_id,title,is_pinned,created_at,updated_at,tags_json)
+             SELECT 'note-'||i, CASE WHEN i%2 THEN 'parent' ELSE 'child' END, 'Record '||(i%12), i%4<2,
+                    '2026-12-'||printf('%02d', i%10+1), '2026-12-'||printf('%02d', i%12+1), '[\"logbook\"]' FROM seed;
+             INSERT INTO memo_contents(memo_id, content_json, content_markdown, content_text, content_hash)
+             SELECT id,'{}','','example','' FROM memos WHERE id LIKE 'note-%';",
+        )
+        .unwrap();
+        let list = |params: Value| list_memos(&db, &params).unwrap();
+        let count = |params: Value| list(params)["totalCount"].as_i64().unwrap();
+        let ids = |page: &Value| -> Vec<String> {
+            page["memos"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|memo| memo["id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let toggle = |hidden: bool| {
+            crate::catalog::update_notebook(
+                &db,
+                &json!({"notebookId":"parent","hiddenFromAllNotes":hidden}),
+            )
+            .unwrap()
+        };
+        let total = count(json!({"scope":"all-notes"}));
+        assert_eq!(toggle(true)["hiddenFromAllNotes"], true);
+        assert_eq!(count(json!({"scope":"all-notes"})), total - 30);
+        assert_eq!(count(json!({})), total);
+        assert_eq!(count(json!({"scope":"all-notes","tag":"logbook"})), 60);
+        assert_eq!(count(json!({"scope":"all-notes","q":"Record"})), 60);
+        assert_eq!(
+            count(json!({"scope":"all-notes","notebookId":"parent"})),
+            30
+        );
+        for sort in ["updated-desc", "created-desc", "title-asc", "title-desc"] {
+            let expected: Vec<String> = ids(&list(json!({"sort":sort,"limit":200})))
+                .into_iter()
+                .filter(|id| {
+                    !id.starts_with("note-") || id[5..].parse::<i64>().unwrap() % 2 == 0
+                })
+                .collect();
+            let mut paged = Vec::new();
+            loop {
+                let page = list(
+                    json!({"scope":"all-notes","sort":sort,"offset":paged.len(),"limit":7}),
+                );
+                paged.extend(ids(&page));
+                if page["nextCursor"].is_null() {
+                    break;
+                }
+            }
+            assert_eq!(paged, expected);
+        }
+        toggle(false);
+        assert_eq!(count(json!({"scope":"all-notes"})), total);
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

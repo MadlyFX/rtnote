@@ -1,3 +1,4 @@
+import { createMemoTitleComparator } from "@rtnote/shared/memo-title";
 import type { MemoSummary, Notebook } from "@rtnote/shared";
 import { DEFAULT_MEMO_TITLE, isDefaultMemoTitle } from "@rtnote/shared";
 import { getMobileNotebookSearchVisibleIds } from "@rtnote/shared/mobile-ui";
@@ -531,18 +532,40 @@ export const writeMemoListWidthPreference = (width: number) => {
   }
 };
 
-export const readMemoSortPreference = (): MemoSortMode => {
+/**
+ * The sort mode chosen for a notebook, or the shared one used by All notes,
+ * tags, trash and notebooks without their own choice. `sharedMode` is this
+ * session's shared choice, for browsers that block storage.
+ */
+export const readMemoSortPreference = (notebookId?: string | null, sharedMode?: MemoSortMode): MemoSortMode => {
   try {
+    if (notebookId) {
+      const own = window.localStorage.getItem(`${MEMO_SORT_STORAGE_KEY}.${notebookId}`);
+      if (MEMO_SORT_VALUES.includes(own as MemoSortMode)) return own as MemoSortMode;
+    }
+    if (sharedMode) return sharedMode;
     const sortMode = window.localStorage.getItem(MEMO_SORT_STORAGE_KEY);
     return MEMO_SORT_VALUES.includes(sortMode as MemoSortMode) ? (sortMode as MemoSortMode) : "updated-desc";
   } catch {
-    return "updated-desc";
+    return sharedMode ?? "updated-desc";
   }
 };
 
-export const writeMemoSortPreference = (sortMode: MemoSortMode) => {
+export const writeMemoSortPreference = (sortMode: MemoSortMode, notebookId?: string | null) => {
   try {
-    window.localStorage.setItem(MEMO_SORT_STORAGE_KEY, sortMode);
+    window.localStorage.setItem(notebookId ? `${MEMO_SORT_STORAGE_KEY}.${notebookId}` : MEMO_SORT_STORAGE_KEY, sortMode);
+  } catch {
+    // Local storage can be unavailable in private or restricted browser contexts.
+  }
+};
+
+/** Keeps a new notebook's order when sync replaces its temporary id. */
+export const remapMemoSortPreference = (temporaryId: string, notebookId: string) => {
+  try {
+    const own = window.localStorage.getItem(`${MEMO_SORT_STORAGE_KEY}.${temporaryId}`);
+    if (own === null) return;
+    window.localStorage.setItem(`${MEMO_SORT_STORAGE_KEY}.${notebookId}`, own);
+    window.localStorage.removeItem(`${MEMO_SORT_STORAGE_KEY}.${temporaryId}`);
   } catch {
     // Local storage can be unavailable in private or restricted browser contexts.
   }
@@ -836,23 +859,15 @@ export const getNotebookSortComparator = (sortMode: NotebookSortMode): NotebookN
   return compareNotebookNameAsc;
 };
 
-export const sortMemos = (memos: MemoSummary[], sortMode: MemoSortMode, prioritizePinned = true) =>
-  [...memos].sort((first, second) => {
+export const sortMemos = (memos: MemoSummary[], sortMode: MemoSortMode, prioritizePinned = true) => {
+  const compareTitles = createMemoTitleComparator(sortMode === "title-desc" ? "title-desc" : "title-asc");
+  return [...memos].sort((first, second) => {
     if (prioritizePinned && first.isPinned !== second.isPinned) {
       return first.isPinned ? -1 : 1;
     }
 
     if (sortMode === "title-asc" || sortMode === "title-desc") {
-      const titleCompare = getMemoTitle(first.title).localeCompare(getMemoTitle(second.title), "zh-CN", {
-        numeric: true,
-        sensitivity: "base",
-      });
-
-      if (titleCompare !== 0) {
-        return sortMode === "title-desc" ? -titleCompare : titleCompare;
-      }
-
-      return compareDateDesc(first.updatedAt, second.updatedAt);
+      return compareTitles(first, second);
     }
 
     if (sortMode === "created-desc") {
@@ -861,6 +876,7 @@ export const sortMemos = (memos: MemoSummary[], sortMode: MemoSortMode, prioriti
 
     return compareDateDesc(first.updatedAt, second.updatedAt);
   });
+};
 
 export const filterMemos = (memos: MemoSummary[], filterMode: MemoFilterMode) => {
   if (filterMode === "tagged") {

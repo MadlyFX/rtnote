@@ -527,6 +527,7 @@ export const MemoListPane = ({
   const memoSortOptions = useMemo(() => getMemoSortOptions(t), [t]);
   const mobileFilterOptions = useMemo(() => filterOptions.filter((option: any) => option.value !== "all"), [filterOptions]);
   const visibleMemoIds = useMemo(() => memos.map((memo) => memo.id), [memos]);
+  const selectedIndex = selectedMemoId ? visibleMemoIds.indexOf(selectedMemoId) : -1;
   const moveNotebookOptions = useMemo(() => getNotebookMoveOptions(notebooks), [notebooks]);
   const selectedMemosInList = useMemo(() => memos.filter((memo) => selectedMemoIds.has(memo.id)), [memos, selectedMemoIds]);
 
@@ -800,7 +801,7 @@ export const MemoListPane = ({
   }, [onClearSelection, onReplaceSelection, selectedMemoIds, selectionMode, visibleMemoIds]);
 
   useEffect(() => {
-    if (!selectedMemoId || !visibleMemoIds.includes(selectedMemoId) || !isDesktopViewport()) {
+    if (!selectedMemoId || selectedIndex < 0 || !isDesktopViewport()) {
       return;
     }
 
@@ -814,13 +815,8 @@ export const MemoListPane = ({
       return;
     }
 
-    const selectedIndex = visibleMemoIds.indexOf(selectedMemoId);
-    if (selectedIndex < 0) {
-      return;
-    }
-
     memoListVirtualizer.scrollToIndex(selectedIndex, { align: "auto" });
-  }, [memoListVirtualizer, selectedMemoId, visibleMemoIds]);
+  }, [memoListVirtualizer, selectedMemoId, selectedIndex]);
 
   useEffect(() => {
     const wasSelectionMode = previousSelectionModeRef.current;

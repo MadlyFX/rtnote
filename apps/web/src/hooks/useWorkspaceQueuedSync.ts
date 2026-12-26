@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type { MemoDetail, MemoTemplate, Notebook, Resource } from "@rtnote/shared";
+import { remapMemoSortPreference } from "@/lib/app-helpers";
 import { isBrowserOffline } from "@/lib/network-status";
 import { emptySyncQueueSummary, type SyncQueueSummary } from "@/lib/sync-queue";
 import { MEMO_ID_REMAPPED_EVENT, NOTEBOOK_ID_REMAPPED_EVENT, notifyMemoIdRemapped, notifyMemoSyncAcknowledged, notifyNotebookIdRemapped } from "@/lib/sync-events";
@@ -102,6 +103,7 @@ export const useWorkspaceQueuedSync = ({
             .map((notebook) => notebook.parentId === temporaryId ? { ...notebook, parentId: remoteId } : notebook),
         };
       });
+      remapMemoSortPreference(temporaryId, remoteId);
       setSelectedNotebookId((current) => current === temporaryId ? remoteId : current);
     };
     window.addEventListener(NOTEBOOK_ID_REMAPPED_EVENT, handleNotebookIdRemapped);
@@ -164,7 +166,6 @@ export const useWorkspaceQueuedSync = ({
             deleteLocalTemplate,
             getLocalMemo,
             putLocalMemo: putMemo,
-            putLocalNotebook,
             putLocalResource,
             putLocalTemplate,
           } = await import("@/lib/local-mirror");
@@ -185,8 +186,6 @@ export const useWorkspaceQueuedSync = ({
             // The sync core committed the mirror, references, mapping and
             // acknowledgement together before notifying the live UI.
             notifyNotebookIdRemapped(temporaryId, (result as Notebook).id);
-          } else if (item.kind === "notebook.update" && "name" in result) {
-            await putLocalNotebook(localDataScope, result as Notebook);
           } else if (item.kind === "template.create" && "contentMarkdown" in result && temporaryId) {
             await deleteLocalTemplate(localDataScope, temporaryId);
             await putLocalTemplate(localDataScope, result as MemoTemplate);
