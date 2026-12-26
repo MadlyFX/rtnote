@@ -160,7 +160,9 @@ const replaceOutsideCodeFences = (
   source: string,
   pattern: RegExp,
   replacer: (match: string, ...groups: Array<string | undefined>) => string,
-) => source.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g).map((segment) => {
+) => source.split(/(((?<!`)`{3,}(?!`)|(?<!~)~{3,}(?!~))[\s\S]*?\2)/g).map((segment, index) => {
+  // split() also returns the captured fence: [text, code, fence, text, ...].
+  if (index % 3 === 2) return "";
   if (segment.startsWith("```") || segment.startsWith("~~~")) return segment;
   pattern.lastIndex = 0;
   return segment.replace(pattern, replacer);

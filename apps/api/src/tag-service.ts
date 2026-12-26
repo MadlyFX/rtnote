@@ -54,13 +54,14 @@ const replaceTag = (currentTags: string[], oldTag: string, nextTag: string | nul
   );
 
 export const listTagSummaries = async (db: DatabaseAdapter, workspaceId: string): Promise<TagSummary[]> => {
+  // CROSS JOIN and unary + force the memo lookup by id; matching on workspace_id reads tags x notes rows.
   const rows = await db
     .prepare(
       `SELECT mt.name AS name,
               COUNT(DISTINCT m.id) AS memo_count,
               MAX(m.updated_at) AS updated_at
        FROM memo_tags mt
-       INNER JOIN memos m ON m.id = mt.memo_id AND m.workspace_id = mt.workspace_id
+       CROSS JOIN memos m ON m.id = mt.memo_id AND +m.workspace_id = mt.workspace_id
        WHERE mt.workspace_id = ? AND m.is_deleted = 0
        GROUP BY mt.name
        ORDER BY mt.normalized_name ASC, mt.name ASC`

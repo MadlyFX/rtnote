@@ -1,5 +1,6 @@
 import { Extension, type AnyExtension, type JSONContent, type MarkdownRendererHelpers, type RenderContext } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { renderCodeBlockMarkdown } from "./code-block-markdown";
 import { BLOCK_FORMATTING_TYPES, blockFormattingAttributes, normalizeLineHeight, normalizeTextAlignment } from "./text-formatting";
 
 /**
@@ -35,10 +36,11 @@ const WRAPPABLE_PARENTS = new Set(["doc", "blockquote", "detailsContent", "table
 
 type RenderMarkdown = (node: JSONContent, helpers: MarkdownRendererHelpers, context: RenderContext) => string;
 
-/** StarterKit whose paragraph and heading keep alignment and spacing in Markdown. */
+/** StarterKit whose blocks keep alignment, spacing and nested code fences in Markdown. */
 export const RTNoteStarterKit = StarterKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map((extension: AnyExtension) => {
+      if (extension.name === "codeBlock") return extension.extend({ renderMarkdown: renderCodeBlockMarkdown });
       if (!(BLOCK_FORMATTING_TYPES as readonly string[]).includes(extension.name)) return extension;
       const renderMarkdown = extension.config.renderMarkdown as RenderMarkdown | undefined;
       if (!renderMarkdown) return extension;
