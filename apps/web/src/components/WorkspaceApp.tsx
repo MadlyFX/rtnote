@@ -1246,6 +1246,7 @@ export const WorkspaceApp = ({
 
   const createNotebookMutation = useMutation({
     mutationFn: repository.createNotebook,
+    networkMode: "always",
     onSuccess: async (data) => {
       clearPendingMemoSelection();
       setSelectedTag(null);
@@ -1274,6 +1275,7 @@ export const WorkspaceApp = ({
 
   const deleteNotebookMutation = useMutation({
     mutationFn: repository.deleteNotebook,
+    networkMode: "always",
     onSuccess: async (_data, notebookId) => {
       if (selectedNotebookId === notebookId) {
         setSelectedNotebookId(null);

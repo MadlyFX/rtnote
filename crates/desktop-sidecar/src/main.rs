@@ -973,4 +973,90 @@ mod tests {
             1
         );
     }
+
+    #[test]
+    fn offline_notebook_delete_keeps_notes_and_survives_reopen() {
+        let root = std::env::temp_dir().join(format!(
+            "rtnote-sidecar-notebook-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        let delete =
+            |database: &Connection, id: &str| catalog::delete_notebook(database, &json!({ "notebookId": id }));
+        let created_id;
+        {
+            let database = database::open_database(&root, &migrations).unwrap();
+            database
+                .execute_batch(
+                    "INSERT INTO notebooks (id, parent_id, name, sort_order, created_at, updated_at)
+                     VALUES
+                       ('nb_parent', NULL, 'Parent', 1, '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z'),
+                       ('nb_child', 'nb_parent', 'Child', 1, '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z'),
+                       ('nb_empty', NULL, 'Empty', 2, '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z'),
+                       ('nb_empty_child', 'nb_empty', 'Empty child', 1, '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z');",
+                )
+                .unwrap();
+            let memo = memo::create_memo(
+                &database,
+                &json!({ "notebookId": "nb_child", "title": "Kept", "contentMarkdown": "body" }),
+            )
+            .unwrap();
+            let count = |sql: &str| -> i64 { database.query_row(sql, [], |row| row.get(0)).unwrap() };
+
+            // The same rule as the server: notes anywhere below refuse the delete.
+            assert_eq!(delete(&database, "nb_parent").unwrap_err(), "notebook_not_empty");
+            assert_eq!(count("SELECT COUNT(*) FROM memos WHERE is_deleted = 0 AND title = 'Kept'"), 1);
+            assert_eq!(count("SELECT COUNT(*) FROM notebooks WHERE is_deleted = 0 AND id IN ('nb_parent', 'nb_child')"), 2);
+            assert_eq!(count("SELECT COUNT(*) FROM _rtnote_sidecar_outbox WHERE kind = 'notebook.delete'"), 0);
+            assert!(memo.to_string().contains("nb_child"));
+
+            delete(&database, "nb_empty").unwrap();
+            let created =
+                catalog::create_notebook(&database, &json!({ "name": "Short lived" })).unwrap();
+            created_id = created
+                .get("notebook")
+                .unwrap_or(&created)["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            delete(&database, &created_id).unwrap();
+        }
+
+        let reopened = database::open_database(&root, &migrations).unwrap();
+        let deletes = |database: &Connection| -> Vec<Value> {
+            sync::sync_outbox_list(database, &json!({ "limit": 20 })).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "notebook.delete")
+                .map(|item| item["payload"]["notebookIds"].clone())
+                .collect()
+        };
+        assert_eq!(
+            deletes(&reopened),
+            vec![json!(["nb_empty_child", "nb_empty"]), json!([created_id])]
+        );
+
+        // A notebook deleted before its create synced is deleted by its cloud id.
+        let create_id: i64 = reopened
+            .query_row(
+                "SELECT id FROM _rtnote_sidecar_outbox WHERE kind = 'notebook.create'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        sync_outbox_ack(
+            &reopened,
+            &json!({ "id": create_id, "remoteNotebook": { "id": "nb_cloud", "name": "Short lived" } }),
+        )
+        .unwrap();
+        assert_eq!(deletes(&reopened)[1], json!(["nb_cloud"]));
+
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

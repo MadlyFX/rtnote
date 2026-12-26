@@ -473,6 +473,14 @@ fn acknowledge_outbox_item(database: &Transaction<'_>, params: &Value) -> Result
                 if payload.get("parentId").and_then(Value::as_str) == Some(entity_id.as_str()) {
                     payload["parentId"] = json!(remote_id);
                 }
+                // A notebook created and deleted before its first sync.
+                if let Some(ids) = payload.get_mut("notebookIds").and_then(Value::as_array_mut) {
+                    for notebook_id in ids {
+                        if notebook_id.as_str() == Some(entity_id.as_str()) {
+                            *notebook_id = json!(remote_id);
+                        }
+                    }
+                }
                 if payload.get("temporaryId").and_then(Value::as_str) == Some(entity_id.as_str()) {
                     payload["temporaryId"] = json!(remote_id);
                 }
