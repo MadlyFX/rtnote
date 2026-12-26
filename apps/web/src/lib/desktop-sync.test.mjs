@@ -220,6 +220,7 @@ describe("desktop staged resource sync", () => {
       const release = await pauseDesktopSyncForImport();
       const result = await syncDesktopData();
       expect(result.attempted).toBe(0);
+      expect(result.paused).toBe(true);
       expect(events).not.toContain("rtnote:sync-queue-changed");
       release();
       release();

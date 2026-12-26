@@ -58,9 +58,12 @@ describe("desktop create-note wiring", () => {
     expect(workspaceSource).toContain("createMemoInFlightRef.current = false");
   });
 
-  test("remaps the memo list when a local create id becomes the durable id", () => {
+  test("remaps the memo list and active selection immediately when a local create id becomes the durable id", () => {
     expect(queuedSyncSource).toContain("remapMemoIdsInLists(queryClient, memoIdMappings)");
     expect(queuedSyncSource).toContain("MEMO_ID_REMAPPED_EVENT");
+    expect(queuedSyncSource).toContain("if (mappings instanceof Map) applyWorkspaceMemoIdMappings(mappings);");
+    expect(queuedSyncSource).toContain("if (result.paused) return;");
+    expect(editorSource).toContain("updateEditorMemoFieldsForRenderedMemo(");
   });
 
   test("remaps a newly selected notebook before creating notes in it", () => {

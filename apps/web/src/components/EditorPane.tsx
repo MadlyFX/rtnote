@@ -261,6 +261,7 @@ import {
   getWritableEditorMemoFields,
   resolveEditorDraftState,
   shouldReplaceEditorDocument,
+  updateEditorMemoFieldsForRenderedMemo,
   type EditorMemoFields,
 } from "./editor/editor-draft-state";
 import {
@@ -2197,6 +2198,13 @@ const RichEditorPane = ({
     }
 
     const previousMemo = memoRef.current;
+    if (
+      editingMemoIdRef.current
+      && editingMemoIdRef.current !== memo.id
+      && isEditorInstanceHydratedForMemo(editorInstanceMemoIdentityRef.current, editingMemoIdRef.current, memo.id)
+    ) {
+      return;
+    }
     const sameMemo = editingMemoIdRef.current === memo.id;
 
     if (!sameMemo) {
@@ -3914,12 +3922,24 @@ const RichEditorPane = ({
                 value={title}
                 readOnly={effectiveReadOnly}
                 onValueChange={(nextTitle) => {
-                  if (memoFieldsRef.current.memoId === memo.id) memoFieldsRef.current = { ...memoFieldsRef.current, title: nextTitle };
-                  setMemoFields((fields) => fields.memoId === memo.id
-                    ? { ...fields, title: nextTitle }
-                    : fields);
+                  const nextFields = updateEditorMemoFieldsForRenderedMemo(
+                    memoFieldsRef.current,
+                    editorInstanceMemoIdentityRef.current,
+                    memo.id,
+                    memoRef.current?.id,
+                    { title: nextTitle },
+                  );
+                  if (!nextFields) return;
+                  memoFieldsRef.current = nextFields;
+                  setMemoFields((fields) => updateEditorMemoFieldsForRenderedMemo(
+                    fields,
+                    editorInstanceMemoIdentityRef.current,
+                    memo.id,
+                    memoRef.current?.id,
+                    { title: nextTitle },
+                  ) ?? fields);
                   updatePropertyField("title", nextTitle);
-                  persistCurrentDraft(nextTitle, tagsText, getMobilePlainTextValue());
+                  persistCurrentDraft(nextTitle, nextFields.tagsText, getMobilePlainTextValue());
                   markDirty();
                 }}
                 placeholder={t("common.untitledMemo")}
@@ -3939,12 +3959,24 @@ const RichEditorPane = ({
             onMobileNotebookPickerOpenChange={setMobileNotebookSheetOpen}
             onNotebookChange={handleNotebookChange}
             onTagsChange={(nextTagsText) => {
-              if (memoFieldsRef.current.memoId === memo.id) memoFieldsRef.current = { ...memoFieldsRef.current, tagsText: nextTagsText };
-              setMemoFields((fields) => fields.memoId === memo.id
-                ? { ...fields, tagsText: nextTagsText }
-                : fields);
+              const nextFields = updateEditorMemoFieldsForRenderedMemo(
+                memoFieldsRef.current,
+                editorInstanceMemoIdentityRef.current,
+                memo.id,
+                memoRef.current?.id,
+                { tagsText: nextTagsText },
+              );
+              if (!nextFields) return;
+              memoFieldsRef.current = nextFields;
+              setMemoFields((fields) => updateEditorMemoFieldsForRenderedMemo(
+                fields,
+                editorInstanceMemoIdentityRef.current,
+                memo.id,
+                memoRef.current?.id,
+                { tagsText: nextTagsText },
+              ) ?? fields);
               updatePropertyField("tags", parseTagsText(nextTagsText));
-              persistCurrentDraft(title, nextTagsText, getMobilePlainTextValue());
+              persistCurrentDraft(nextFields.title, nextTagsText, getMobilePlainTextValue());
               markDirty();
             }}
             trailingActions={(
@@ -4507,7 +4539,7 @@ const RichEditorPane = ({
               noteProse={noteProse}
             />
           )}
-          {showDocumentOutline && memo && hydratedEditorMemoId === memo.id && (
+          {showDocumentOutline && memo && editorIsHydratedForCurrentMemo && (
             <EditorOutline
               key={memo.id}
               memoId={memo.id}
