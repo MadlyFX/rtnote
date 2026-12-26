@@ -1,5 +1,6 @@
 import { editorClipboardTextSerializer } from "@/lib/editor-clipboard";
-import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, lazy, Suspense, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, Suspense, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -93,7 +94,7 @@ import {
   type NoteLinkSuggestionLabels,
 } from "./editor/NoteLinkSuggestion";
 import { useMarkdownTheme } from "./ThemeProvider";
-const MarkdownSourceEditor = lazy(() =>
+const MarkdownSourceEditor = lazyWithRetry(() =>
   import("./editor/MarkdownSourceEditor").then((module) => ({
     default: module.MarkdownSourceEditor,
   })),
@@ -4388,7 +4389,7 @@ const RichEditorPane = ({
             : useMarkdownSourceEditor
               // Source mode: fill the pane and scroll inside the textarea (not a 300px card).
               ? "flex flex-col overflow-hidden"
-              : "overflow-y-auto lg:[scrollbar-gutter:stable_both-edges]"
+              : "overscroll-y-contain overflow-y-auto lg:[scrollbar-gutter:stable_both-edges]"
         )}
       >
         {noteProse.customCss.trim() ? (
@@ -4405,7 +4406,7 @@ const RichEditorPane = ({
               : undefined
           }
           className={cn(
-            "flex gap-8 transition-all duration-200",
+            "flex gap-8 transition-[padding] duration-200",
             useMarkdownSourceEditor
               ? "h-full min-h-0 flex-1 items-stretch px-0 py-0"
               : cn("min-h-full items-start py-2", MEMO_EDITOR_READING_GUTTER_CLASS_NAME),

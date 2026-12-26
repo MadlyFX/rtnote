@@ -247,8 +247,14 @@ export const pl = {
   errorScreens: {
     noteTitle: "Nie można wyświetlić tej notatki",
     noteBody: "Błąd dotyczy tylko tej notatki. Lista notatek i reszta aplikacji działają dalej. Wybierz inną notatkę albo spróbuj ponownie otworzyć tę.",
+    noteResourceLoadBody: "Nie udało się wczytać zasobów strony dla tej notatki, prawdopodobnie z powodu niestabilnej sieci lub aktualizacji aplikacji. Spróbuj ponownie albo odśwież stronę.",
+    noteRenderErrorBody: "Wystąpił błąd podczas wyświetlania tej notatki. Sprawdź poniższe podsumowanie błędu, przełącz się na inną notatkę lub spróbuj ponownie.",
+    noteErrorSummaryLabel: "Podsumowanie błędu",
     backToNoteList: "Wróć do listy notatek",
     retryNote: "Spróbuj ponownie",
+    reloadPage: "Odśwież stronę",
+    copyErrorDetails: "Kopiuj szczegóły błędu",
+    copiedErrorDetails: "Skopiowano",
     safeModeTitle: "Tryb bezpiecznego uruchamiania",
     safeModeBody: "RTNote nie otworzył ponownie notatki, przy której ostatnio wystąpił błąd. Wybierz inną notatkę z listy, aby kontynuować; tryb bezpieczny wyłączy się wtedy automatycznie.",
     pageTitle: "Wystąpił błąd strony RTNote",
@@ -2037,6 +2043,7 @@ export const pl = {
   pdfViewer: {
     loading: "Wczytywanie PDF…",
     unavailable: "Nie można wyświetlić podglądu tego pliku PDF. Nadal możesz go pobrać lub otworzyć w innej aplikacji.",
+    imageDecodeWarning: "Nie udało się zdekodować części osadzonych obrazów (warstwa tekstu pozostaje czytelna). Pobierz plik lub otwórz go zewnętrznie.",
     previewTooLarge: "Podgląd wyłączony powyżej 50 MiB",
     fullscreenLabel: "Przeglądarka PDF: {{filename}}",
     zoomIn: "Powiększ",

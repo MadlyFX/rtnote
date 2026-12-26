@@ -4,7 +4,6 @@ import { NotebookAppearanceDialog } from "./dialogs/NotebookAppearanceDialog";
 import type { NotebookUpdateInput } from "@rtnote/shared";
 import { startPosterClientRenderer } from "@/lib/poster-client-render";
 import {
-  lazy,
   Suspense,
   useState,
   useCallback,
@@ -16,6 +15,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PluginPanelOpenOptions } from "@rtnote/plugin-api";
 import { RefreshCw } from "lucide-react";
@@ -157,22 +157,22 @@ import { isDesktopResourceRuntime, stageDesktopResource, toDesktopResourceUrl } 
 import { findMatchingMemoResource } from "@/lib/staged-resource-repair";
 import { prefersChineseContent } from "@/lib/bilingual-content-locale";
 
-const EditorPane = lazy(() => import("./EditorPane").then((module) => ({ default: module.EditorPane })));
-const DiagramEditorPane = lazy(() => import("./DiagramEditorPane"));
-const TableEditorPane = lazy(() => import("./TableEditorPane"));
-const PosterEditorPane = lazy(() => import("./PosterEditorPane"));
-const InfographicEditorPane = lazy(() => import("./InfographicEditorPane"));
-const AssetsPane = lazy(() => import("./AssetsPane").then((module) => ({ default: module.AssetsPane })));
-const SettingsPane = lazy(() => import("./SettingsPane").then((module) => ({ default: module.SettingsPane })));
-const PluginMarketplacePane = lazy(() => import("./PluginMarketplacePane").then((module) => ({ default: module.PluginMarketplacePane })));
-const NotebookPane = lazy(() => import("./NotebookPane").then((module) => ({ default: module.NotebookPane })));
-const EvernoteImportGuidePane = lazy(() =>
+const EditorPane = lazyWithRetry(() => import("./EditorPane").then((module) => ({ default: module.EditorPane })));
+const DiagramEditorPane = lazyWithRetry(() => import("./DiagramEditorPane"));
+const TableEditorPane = lazyWithRetry(() => import("./TableEditorPane"));
+const PosterEditorPane = lazyWithRetry(() => import("./PosterEditorPane"));
+const InfographicEditorPane = lazyWithRetry(() => import("./InfographicEditorPane"));
+const AssetsPane = lazyWithRetry(() => import("./AssetsPane").then((module) => ({ default: module.AssetsPane })));
+const SettingsPane = lazyWithRetry(() => import("./SettingsPane").then((module) => ({ default: module.SettingsPane })));
+const PluginMarketplacePane = lazyWithRetry(() => import("./PluginMarketplacePane").then((module) => ({ default: module.PluginMarketplacePane })));
+const NotebookPane = lazyWithRetry(() => import("./NotebookPane").then((module) => ({ default: module.NotebookPane })));
+const EvernoteImportGuidePane = lazyWithRetry(() =>
   import("./EvernoteImportGuidePane").then((module) => ({ default: module.EvernoteImportGuidePane }))
 );
-const TagsPane = lazy(() => import("./TagsPane").then((module) => ({ default: module.TagsPane })));
+const TagsPane = lazyWithRetry(() => import("./TagsPane").then((module) => ({ default: module.TagsPane })));
 import type { TemplatePayload } from "@/lib/template-center";
-const TemplatesPane = lazy(() => import("./TemplatesPane").then((module) => ({ default: module.TemplatesPane })));
-const ExecutionCenterPane = lazy(() =>
+const TemplatesPane = lazyWithRetry(() => import("./TemplatesPane").then((module) => ({ default: module.TemplatesPane })));
+const ExecutionCenterPane = lazyWithRetry(() =>
   import("./execution/ExecutionCenterPane").then((module) => ({ default: module.ExecutionCenterPane }))
 );
 
@@ -221,7 +221,7 @@ export const WorkspaceApp = ({
     Boolean(window.rtnoteDesktop?.recoveredAfterAbnormalExit) || isRendererRecoveryRequired()
   );
   const [desktopWorkspaceRestore] = useState(() => (
-    shouldRestoreDesktopWorkspace() && !isRendererRecoveryRequired()
+    shouldRestoreDesktopWorkspace() && !rendererRecoveryMode
       ? readDesktopWorkspaceRestoreState()
       : null
   ));
@@ -1196,8 +1196,10 @@ export const WorkspaceApp = ({
   }, [showDescendantNotes, clearMemoSelection, clearPendingMemoSelection]);
 
   useEffect(() => {
-    if (!rendererRecoveryMode || !selectedMemoId) return;
+    if (!rendererRecoveryMode) return;
+    // One safe start is enough: a later refresh must not land here again.
     clearRendererRecoveryRequired();
+    if (!selectedMemoId) return;
     setRendererRecoveryMode(false);
   }, [rendererRecoveryMode, selectedMemoId]);
 

@@ -23,6 +23,9 @@ const LIST_LINE = /^[ ]{0,3}(?:[-*+]|\d{1,9}[.)])([ \t]|$)/;
 const QUOTE_LINE = /^[ ]{0,3}>/;
 const INDENTED_LINE = /^(?:[ ]{4}|\t)\S/;
 const TABLE_LINE = /^[ ]{0,3}\|/;
+const TOP_LEVEL_TABLE_LINE = /^\|/;
+const TOP_LEVEL_HEADING_LINE = /^#{1,6}(?:[ \t]|$)/;
+const DETAILS_LINE = /^[ ]{0,3}<details\b/i;
 const REFERENCE_DEFINITION = /^[ ]{0,3}\[[^\]\n]+\]:/;
 
 type FenceState = { char: string; length: number };
@@ -39,6 +42,27 @@ const isChunkAnchor = (line: string) =>
   && !INDENTED_LINE.test(line)
   && !TABLE_LINE.test(line)
   && !REFERENCE_DEFINITION.test(line);
+
+/**
+ * Besides plain paragraphs, a blank line is a safe boundary:
+ * - after a column-0 table row, before a plain line or another table;
+ * - after anything but a reference definition, before a column-0 heading;
+ * - after a list item, before a column-0 table.
+ * Task lists absorb extra blank lines that a separate parse would turn into
+ * empty paragraphs, so the last two need exactly one blank line. A details
+ * block does the reverse and drops them when it starts a piece.
+ */
+const canSplitAtBlankLines = (previous: string, next: string, blankLines: number) => {
+  if (isBlankLine(previous) || isBlankLine(next)) return false;
+  if (blankLines > 1 && DETAILS_LINE.test(next)) return false;
+  if (isChunkAnchor(previous) || TOP_LEVEL_TABLE_LINE.test(previous)) {
+    if (isChunkAnchor(next)) return true;
+    return TOP_LEVEL_TABLE_LINE.test(previous) && TOP_LEVEL_TABLE_LINE.test(next);
+  }
+  if (blankLines !== 1 || REFERENCE_DEFINITION.test(previous)) return false;
+  return TOP_LEVEL_HEADING_LINE.test(next)
+    || (LIST_LINE.test(previous) && TOP_LEVEL_TABLE_LINE.test(next));
+};
 
 const lineSpans = (markdown: string): LineSpan[] => {
   const lines: LineSpan[] = [];
@@ -73,12 +97,12 @@ const paragraphChunkBoundaries = (markdown: string): ChunkBoundary[] => {
 
     if (!protectedRegion && index > 0 && isBlankLine(line)) {
       const previous = lines[index - 1]?.text ?? "";
-      if (!isBlankLine(previous) && isChunkAnchor(previous)) {
+      if (!isBlankLine(previous)) {
         let runEnd = index;
         while (runEnd + 1 < lines.length && isBlankLine(lines[runEnd + 1]?.text ?? "")) runEnd += 1;
         const next = lines[runEnd + 1]?.text ?? "";
         const omitStart = lines[index - 1]?.newline ?? -1;
-        if (isChunkAnchor(next) && omitStart >= 0) {
+        if (canSplitAtBlankLines(previous, next, runEnd - index + 1) && omitStart >= 0) {
           // Drop the first newline. The rest of the run stays with the next
           // piece, which keeps the same empty paragraphs as one parse.
           boundaries.push({ omitStart, resume: omitStart + 1 });

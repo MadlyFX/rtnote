@@ -47,8 +47,11 @@ export const embedMermaidForPreview = async (
   const codeBlocks = Array.from(root.querySelectorAll<HTMLElement>("pre > code.language-mermaid"));
   if (codeBlocks.length === 0) return;
 
+  // The editor draws diagrams when they scroll into view, so keep one entry per
+  // block. A list of finished drawings would shift onto the wrong blocks.
   const liveSvgs = editor
-    ? Array.from(editor.view.dom.querySelectorAll<SVGElement>(".rtnote-mermaid-code-block .rtnote-mermaid-svg svg"))
+    ? Array.from(editor.view.dom.querySelectorAll<HTMLElement>(".rtnote-mermaid-code-block")).map((block) =>
+        block.querySelector<SVGElement>('.rtnote-mermaid-preview[data-current="true"] .rtnote-mermaid-svg svg'))
     : [];
 
   await Promise.all(codeBlocks.map(async (codeBlock, index) => {

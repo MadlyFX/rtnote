@@ -1,6 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, createElement, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import { parseHTML } from "linkedom";
 import { Schema } from "@tiptap/pm/model";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { restoreTestGlobal } from "../../lib/restore-test-global.mjs";
+import { useEditorNoteSearchController } from "./useEditorNoteSearchController.ts";
 import {
+  NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY,
+  createNoteSearchHighlightPlugin,
   formatNoteSearchMatchLabel,
   getNextSearchMatchIndex,
   getSearchNavigationIdentity,
@@ -100,5 +108,111 @@ describe("note search", () => {
     expect(matchesAfterEdit).not.toEqual(matchesBeforeEdit);
     expect(identityAfterEdit).toBe(identityBeforeEdit);
     expect(getSearchNavigationIdentity("memo-1", "note", "beta")).not.toBe(identityBeforeEdit);
+  });
+});
+
+const highlightState = (state) => NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY.getState(state);
+const setHighlight = (state, query, activeIndex = 0) =>
+  state.apply(state.tr.setMeta(NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY, { query, activeIndex }));
+const activeMatches = (state) => highlightState(state).decorations.find()
+  .filter((decoration) => decoration.type.attrs.class.includes("rtnote-search-match-active"))
+  .map(({ from }) => from);
+
+describe("note search highlights", () => {
+  test("search again only when the query or the document changes", () => {
+    let state = EditorState.create({
+      doc: documentWithParagraphs("alpha beta alpha"),
+      plugins: [createNoteSearchHighlightPlugin(() => ({ query: "", activeIndex: 0 }))],
+    });
+    expect(highlightState(state).decorations.find()).toEqual([]);
+
+    state = setHighlight(state, "alpha");
+    const { matches } = highlightState(state);
+    expect(matches).toEqual([{ from: 1, to: 6 }, { from: 12, to: 17 }]);
+    expect(activeMatches(state)).toEqual([1]);
+
+    state = setHighlight(state, "alpha", 1);
+    expect(highlightState(state).matches).toBe(matches);
+    expect(activeMatches(state)).toEqual([12]);
+
+    const beforeSelection = highlightState(state);
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2)));
+    expect(highlightState(state)).toBe(beforeSelection);
+
+    state = state.apply(state.tr.insertText(" alpha", 17));
+    expect(highlightState(state).matches).toHaveLength(3);
+
+    state = setHighlight(state, "");
+    expect(highlightState(state).decorations.find()).toEqual([]);
+  });
+});
+
+describe("note search controller", () => {
+  const globals = ["window", "document", "Node", "Element", "IS_REACT_ACT_ENVIRONMENT"];
+  let root;
+  afterEach(async () => {
+    if (root) await act(async () => root.unmount());
+    root = undefined;
+    for (const key of globals) restoreTestGlobal(key);
+  });
+
+  test("keeps one registered plugin while the query changes", async () => {
+    const { window } = parseHTML("<html><body><div id='root'></div></body></html>");
+    window.requestAnimationFrame = () => 0;
+    Object.assign(globalThis, {
+      window,
+      document: window.document,
+      Node: window.Node,
+      Element: window.Element,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+
+    const calls = { register: 0, unregister: 0 };
+    let state = EditorState.create({ doc: documentWithParagraphs("alpha beta alpha") });
+    const editor = {
+      isDestroyed: false,
+      extensionManager: {},
+      get state() { return state; },
+      view: { dispatch: (tr) => { state = state.apply(tr); } },
+      registerPlugin: (plugin) => {
+        calls.register += 1;
+        state = state.reconfigure({ plugins: [...state.plugins, plugin] });
+      },
+      unregisterPlugin: () => {
+        calls.unregister += 1;
+        state = state.reconfigure({ plugins: [] });
+      },
+      chain: () => ({ setTextSelection: () => ({ scrollIntoView: () => ({ run: () => true }) }) }),
+    };
+    const Harness = ({ query, markdownMode = false }) => {
+      useEditorNoteSearchController({
+        markdownMode,
+        markdownSource: "",
+        markdownSourceEditorRef: useRef(null),
+        contentSearchQuery: query,
+        dirtyVersion: 0,
+        editor,
+        editorInstanceKey: "memo-1",
+        editorScrollContainerRef: useRef(null),
+        memoId: "memo-1",
+        readOnly: false,
+        replaceFocusToken: 0,
+        searchFocusToken: 0,
+      });
+      return null;
+    };
+    root = createRoot(window.document.getElementById("root"));
+    const render = (props) => act(async () => root.render(createElement(Harness, props)));
+
+    for (const query of ["", "a", "al", "alpha"]) await render({ query });
+    expect(calls).toEqual({ register: 1, unregister: 0 });
+    expect(highlightState(state).query).toBe("alpha");
+    expect(highlightState(state).matches).toHaveLength(2);
+
+    // Returning from the Markdown source editor registers it with the current query.
+    await render({ query: "beta", markdownMode: true });
+    expect(calls).toEqual({ register: 1, unregister: 1 });
+    await render({ query: "beta" });
+    expect(highlightState(state).matches).toHaveLength(1);
   });
 });

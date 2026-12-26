@@ -339,8 +339,14 @@ export const fr = {
   errorScreens: {
     noteTitle: "Impossible d'afficher cette note",
     noteBody: "L'erreur est isolée à cette note. La liste des notes et le reste de l'application restent disponibles. Choisissez une autre note ou réessayez d'ouvrir celle-ci.",
+    noteResourceLoadBody: "Échec du chargement des ressources de page pour cette note, probablement dû à un réseau instable ou à une mise à jour récente. Réessayez ou actualisez la page.",
+    noteRenderErrorBody: "Une erreur s'est produite lors de l'affichage de cette note. Consultez le résumé ci-dessous, passez à une autre note ou réessayez.",
+    noteErrorSummaryLabel: "Résumé de l'erreur",
     backToNoteList: "Retour à la liste des notes",
     retryNote: "Réessayer cette note",
+    reloadPage: "Actualiser la page",
+    copyErrorDetails: "Copier les détails de l'erreur",
+    copiedErrorDetails: "Copié",
     safeModeTitle: "Le mode de démarrage sans échec est actif",
     safeModeBody: "RTNote n'a pas rouvert la note ayant échoué la dernière fois. Choisissez une autre note dans la liste pour continuer ; le mode sans échec se désactivera ensuite automatiquement.",
     pageTitle: "RTNote a rencontré une erreur de page",
@@ -2173,6 +2179,7 @@ export const fr = {
   pdfViewer: {
     loading: "Chargement du PDF…",
     unavailable: "Ce PDF ne peut pas être prévisualisé. Vous pouvez toujours le télécharger ou l'ouvrir en externe.",
+    imageDecodeWarning: "Certaines images intégrées n’ont pas pu être décodées (le texte reste lisible). Téléchargez le fichier ou ouvrez-le en externe.",
     previewTooLarge: "Aperçu désactivé au-delà de 50 Mio",
     fullscreenLabel: "Visionneuse PDF : {{filename}}",
     zoomIn: "Zoom avant",

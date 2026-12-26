@@ -2607,6 +2607,20 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
   box-shadow: 0 1px 3px rgb(var(--slate-900-rgb) / 0.03);
 }
 
+/* Keep large or numerous tables editable in the DOM without laying out off-screen
+   cells during every editor measurement. Printing needs the full table height. */
+@media screen {
+  .rtnote-note-rich-editor:has(.tableWrapper ~ .tableWrapper ~ .tableWrapper ~ .tableWrapper) .tableWrapper {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 16rem;
+  }
+
+  .rtnote-note-rich-editor .tableWrapper:has(> table > tbody > tr:nth-child(100)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 100vh;
+  }
+}
+
 .ProseMirror table,
 .markdown-content table {
   width: 100%;
@@ -2698,7 +2712,7 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
 .markdown-content td {
   position: relative;
   width: var(--mobile-table-column-width, auto);
-  min-width: var(--mobile-table-column-width, 3.5rem);
+  min-width: var(--mobile-table-column-width, var(--table-cell-min-width, 3.5rem));
   max-width: var(--mobile-table-column-width, none);
   border: 0;
   border-right: 1px solid rgb(var(--slate-200-rgb) / 0.8);
@@ -2762,6 +2776,10 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
 @media (min-width: 768px) {
   .ProseMirror table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])),
   .markdown-content table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])) {
+    /* Set once per table and inherited: matching the column count again for
+       every cell stalls large editable tables. */
+    --mobile-table-column-width: initial;
+    --table-cell-min-width: 0;
     width: 100%;
     table-layout: auto;
   }
@@ -2770,15 +2788,6 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
   .markdown-content table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])) col {
     width: auto !important;
     min-width: 0 !important;
-  }
-
-  .ProseMirror table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])) th,
-  .ProseMirror table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])) td,
-  .markdown-content table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])) th,
-  .markdown-content table:not(:has(> colgroup > col:first-child:nth-last-child(n+5))):not(:has(> tbody > tr > [colwidth])) td {
-    width: auto;
-    min-width: 0;
-    max-width: none;
   }
 }
 

@@ -339,8 +339,14 @@ export const de = {
   "errorScreens": {
     "noteTitle": "Diese Notiz kann nicht angezeigt werden",
     "noteBody": "Der Fehler betrifft nur diese Notiz. Die Notizliste und die restliche App bleiben verfügbar. Wähle eine andere Notiz oder versuche es mit dieser erneut.",
+    "noteResourceLoadBody": "Seitenressourcen für diese Notiz konnten nicht geladen werden, möglicherweise wegen instabiler Verbindung oder eines App-Updates. Versuche es erneut oder lade die Seite neu.",
+    "noteRenderErrorBody": "Beim Anzeigen dieser Notiz ist ein Fehler aufgetreten. Prüfe die Fehlerzusammenfassung unten, wechsle zu einer anderen Notiz oder versuche es erneut.",
+    "noteErrorSummaryLabel": "Fehlerzusammenfassung",
     "backToNoteList": "Zurück zur Notizliste",
     "retryNote": "Diese Notiz erneut versuchen",
+    "reloadPage": "Seite neu laden",
+    "copyErrorDetails": "Fehlerdetails kopieren",
+    "copiedErrorDetails": "Kopiert",
     "safeModeTitle": "Sicherer Startmodus ist aktiv",
     "safeModeBody": "RTNote hat die Notiz, die zuletzt fehlgeschlagen ist, nicht erneut geöffnet. Wähle eine andere Notiz aus der Liste, um fortzufahren; der abgesicherte Modus schaltet sich danach automatisch aus.",
     "pageTitle": "RTNote ist auf einen Seitenfehler gestoßen",
@@ -2173,6 +2179,7 @@ export const de = {
   "pdfViewer": {
     "loading": "PDF wird geladen…",
     "unavailable": "Diese PDF kann nicht in der Vorschau angezeigt werden. Sie können sie weiterhin herunterladen oder extern öffnen.",
+    "imageDecodeWarning": "Einige eingebettete Bilder konnten nicht dekodiert werden (Text bleibt lesbar). Laden Sie die Datei herunter oder öffnen Sie sie extern.",
     "previewTooLarge": "Vorschau über 50 MiB deaktiviert",
     "fullscreenLabel": "PDF-Betrachter: {{filename}}",
     "zoomIn": "Vergrößern",

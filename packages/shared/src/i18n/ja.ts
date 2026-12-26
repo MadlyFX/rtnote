@@ -247,8 +247,14 @@ export const ja = {
   errorScreens: {
     noteTitle: "このノートを表示できません",
     noteBody: "問題はこのノートだけに限定されています。ノート一覧やアプリのほかの機能は引き続き使えます。別のノートを選ぶか、このノートを再試行してください。",
+    noteResourceLoadBody: "このノートに必要なページリソースを読み込めませんでした。ネットワークの不安定さやアプリの更新が原因の可能性があります。再試行するか、ページを更新してください。",
+    noteRenderErrorBody: "このノートの表示中にエラーが発生しました。下のエラー概要を確認し、別のノートに切り替えるか再試行してください。",
+    noteErrorSummaryLabel: "エラー概要",
     backToNoteList: "ノート一覧に戻る",
     retryNote: "このノートを再試行",
+    reloadPage: "ページを更新",
+    copyErrorDetails: "エラー詳細をコピー",
+    copiedErrorDetails: "コピーしました",
     safeModeTitle: "セーフ起動モードです",
     safeModeBody: "RTNote は前回エラーになったノートを再度開きませんでした。一覧から別のノートを選ぶと、セーフモードは自動的に解除されます。",
     pageTitle: "RTNote でページエラーが発生しました",
@@ -2037,6 +2043,7 @@ export const ja = {
   pdfViewer: {
     loading: "PDF を読み込み中…",
     unavailable: "この PDF はプレビューできません。ダウンロードするか、外部で開くことはできます。",
+    imageDecodeWarning: "一部の埋め込み画像をデコードできませんでした（テキストは閲覧できます）。ダウンロードまたは外部アプリで開いてください。",
     previewTooLarge: "50 MiB 超のためプレビューしません",
     fullscreenLabel: "PDF ビューア：{{filename}}",
     zoomIn: "拡大",

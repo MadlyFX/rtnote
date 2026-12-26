@@ -1,3 +1,5 @@
+import { clipMemoTitle } from "./clip-title";
+
 /** Plain-text fallback when the clicked selection no longer has matching DOM. */
 export const selectionTextMarkdown = (value: string) => value
   // Entities keep Markdown, HTML and automatic links from reinterpreting literal text.
@@ -11,9 +13,7 @@ const markdownDestination = (value: string) =>
   value.replace(/\\/g, "%5C").replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 
 export const selectionNoteTitle = (text: string, pageTitle: string, fallback: string) => {
-  const excerpt = text.replace(/\s+/g, " ").trim();
-  const page = pageTitle.replace(/\s+/g, " ").trim();
-  return (excerpt || page || fallback).slice(0, 80);
+  return clipMemoTitle(text.trim() || pageTitle, fallback, 80);
 };
 
 export const selectionNoteMarkdown = (input: {

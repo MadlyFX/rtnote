@@ -258,8 +258,14 @@ export const zhCN = {
   errorScreens: {
     noteTitle: "这条笔记暂时无法显示",
     noteBody: "异常已被限制在当前笔记，笔记列表和应用其他功能仍可继续使用。请选择另一条笔记，或重试当前笔记。",
+    noteResourceLoadBody: "加载当前笔记所需的页面资源失败，可能是网络波动或应用刚更新导致。你可以重试当前笔记，或刷新页面。",
+    noteRenderErrorBody: "渲染当前笔记时出现异常。你可以查看下方错误摘要，选择另一条笔记，或重试当前笔记。",
+    noteErrorSummaryLabel: "错误摘要",
     backToNoteList: "返回笔记列表",
     retryNote: "重试当前笔记",
+    reloadPage: "刷新页面",
+    copyErrorDetails: "复制错误详情",
+    copiedErrorDetails: "已复制",
     safeModeTitle: "已进入安全启动模式",
     safeModeBody: "RTNote 没有重新打开上次出错的笔记。请从左侧列表选择其他笔记继续使用；选择后会自动退出安全模式。",
     pageTitle: "RTNote 页面出现异常",
@@ -2049,6 +2055,7 @@ export const zhCN = {
   pdfViewer: {
     loading: "正在加载 PDF…",
     unavailable: "无法预览此 PDF，你仍可下载或在外部打开。",
+    imageDecodeWarning: "部分扫描图像未能解码（文字层仍可正常浏览），请下载或使用外部应用打开。",
     previewTooLarge: "超过 50 MiB，不自动预览",
     fullscreenLabel: "PDF 查看器：{{filename}}",
     zoomIn: "放大",

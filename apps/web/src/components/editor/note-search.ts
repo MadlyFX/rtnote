@@ -31,7 +31,17 @@ export const shouldDiscardPluginNoteSearchRequest = (
   selectedMemoId: string | null | undefined,
 ) => request != null && request.noteId !== selectedMemoId;
 
-export const NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY = new PluginKey("rtnote-note-search-highlight");
+export type NoteSearchHighlight = {
+  query: string;
+  activeIndex: number;
+};
+
+type NoteSearchHighlightState = NoteSearchHighlight & {
+  matches: NoteSearchMatch[];
+  decorations: DecorationSet;
+};
+
+export const NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY = new PluginKey<NoteSearchHighlightState>("rtnote-note-search-highlight");
 
 export const getSearchMatchesFromDocument = (
   doc: Editor["state"]["doc"],
@@ -67,25 +77,45 @@ export const getSearchMatchesFromDocument = (
   return matches;
 };
 
-export const createNoteSearchHighlightPlugin = (options: {
-  getQuery: () => string;
-  getActiveIndex: () => number;
-}) => new Plugin({
+const createHighlightState = (
+  doc: Editor["state"]["doc"],
+  { query, activeIndex }: NoteSearchHighlight,
+  matches = getSearchMatchesFromDocument(doc, query),
+): NoteSearchHighlightState => ({
+  query,
+  activeIndex,
+  matches,
+  decorations: DecorationSet.create(
+    doc,
+    matches.map((match, index) => Decoration.inline(match.from, match.to, {
+      class: index === activeIndex
+        ? "rtnote-search-match rtnote-search-match-active"
+        : "rtnote-search-match",
+    })),
+  ),
+});
+
+/**
+ * Highlights the matches of the current search. Dispatch a transaction with a
+ * `NoteSearchHighlight` under the plugin key to change it; the note is searched
+ * again only when the query or the document changes.
+ */
+export const createNoteSearchHighlightPlugin = (getInitial: () => NoteSearchHighlight) => new Plugin<NoteSearchHighlightState>({
   key: NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY,
-  props: {
-    decorations: (state) => {
-      const matches = getSearchMatchesFromDocument(state.doc, options.getQuery());
-      if (matches.length === 0) return DecorationSet.empty;
-      const activeIndex = options.getActiveIndex();
-      return DecorationSet.create(
-        state.doc,
-        matches.map((match, index) => Decoration.inline(match.from, match.to, {
-          class: index === activeIndex
-            ? "rtnote-search-match rtnote-search-match-active"
-            : "rtnote-search-match",
-        })),
-      );
+  state: {
+    init: (_config, state) => createHighlightState(state.doc, getInitial()),
+    apply: (tr, previous) => {
+      const next = (tr.getMeta(NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY) as NoteSearchHighlight | undefined) ?? previous;
+      if (tr.docChanged || next.query !== previous.query) {
+        return next.query || previous.query ? createHighlightState(tr.doc, next) : previous;
+      }
+      return next.activeIndex === previous.activeIndex
+        ? previous
+        : createHighlightState(tr.doc, next, previous.matches);
     },
+  },
+  props: {
+    decorations: (state) => NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY.getState(state)?.decorations,
   },
 });
 
