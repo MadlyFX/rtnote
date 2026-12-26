@@ -2792,6 +2792,14 @@ export const zhTW = {
     externalLinkEdit: "編輯超連結",
     externalLinkShortcut: "插入超連結 (Ctrl/⌘K)",
   },
+  videoEmbed: {
+    load: "從 {{host}} 載入影片",
+    open: "在 {{host}} 觀看",
+    hint: "點選之前不會從 {{host}} 載入任何內容。",
+    player: "影片播放器",
+    failed: "無法在此播放該影片，請使用上方連結開啟。",
+    showAsLink: "顯示為一般連結",
+  },
   externalLinkDialog: {
     title: "插入超連結",
     editTitle: "編輯超連結",

@@ -2782,6 +2782,14 @@ export const pl = {
     externalLinkEdit: "Edytuj link",
     externalLinkShortcut: "Wstaw link (Ctrl/⌘K)",
   },
+  videoEmbed: {
+    load: "Wczytaj film z {{host}}",
+    open: "Obejrzyj w {{host}}",
+    hint: "Do czasu wybrania tej opcji nic nie jest wczytywane z {{host}}.",
+    player: "Odtwarzacz wideo",
+    failed: "Nie udało się odtworzyć tego filmu tutaj. Otwórz go za pomocą linku powyżej.",
+    showAsLink: "Pokaż jako zwykły link",
+  },
   externalLinkDialog: {
     title: "Wstaw link",
     editTitle: "Edytuj link",

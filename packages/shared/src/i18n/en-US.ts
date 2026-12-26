@@ -2772,6 +2772,14 @@ export const enUS = {
     externalLinkEdit: "Edit link",
     externalLinkShortcut: "Insert link (Ctrl/⌘K)",
   },
+  videoEmbed: {
+    load: "Load video from {{host}}",
+    open: "Watch on {{host}}",
+    hint: "Nothing is loaded from {{host}} until you choose this.",
+    player: "Video player",
+    failed: "This video could not be played here. Use the link above to open it.",
+    showAsLink: "Show as plain link",
+  },
   externalLinkDialog: {
     title: "Insert link",
     editTitle: "Edit link",

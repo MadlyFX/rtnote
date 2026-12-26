@@ -2792,6 +2792,14 @@ export const zhCN = {
     externalLinkEdit: "编辑超链接",
     externalLinkShortcut: "插入超链接 (Ctrl/⌘K)",
   },
+  videoEmbed: {
+    load: "从 {{host}} 加载视频",
+    open: "在 {{host}} 观看",
+    hint: "点击之前不会从 {{host}} 加载任何内容。",
+    player: "视频播放器",
+    failed: "无法在此播放该视频，请使用上方链接打开。",
+    showAsLink: "显示为普通链接",
+  },
   externalLinkDialog: {
     title: "插入超链接",
     editTitle: "编辑超链接",

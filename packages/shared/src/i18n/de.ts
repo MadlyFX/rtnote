@@ -2917,6 +2917,14 @@ export const de = {
     "externalLinkEdit": "Link bearbeiten",
     "externalLinkShortcut": "Link einfügen (Strg/⌘K)"
   },
+  "videoEmbed": {
+    "load": "Video von {{host}} laden",
+    "open": "Auf {{host}} ansehen",
+    "hint": "Erst nach Ihrer Auswahl wird etwas von {{host}} geladen.",
+    "player": "Videoplayer",
+    "failed": "Dieses Video kann hier nicht abgespielt werden. Öffnen Sie es über den Link oben.",
+    "showAsLink": "Als einfachen Link anzeigen"
+  },
   "externalLinkDialog": {
     "title": "Link einfügen",
     "editTitle": "Link bearbeiten",

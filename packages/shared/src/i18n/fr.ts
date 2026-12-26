@@ -2917,6 +2917,14 @@ export const fr = {
     externalLinkEdit: "Modifier le lien",
     externalLinkShortcut: "Insérer un lien (Ctrl/⌘K)"
   },
+  videoEmbed: {
+    load: "Charger la vidéo depuis {{host}}",
+    open: "Regarder sur {{host}}",
+    hint: "Rien n'est chargé depuis {{host}} avant votre choix.",
+    player: "Lecteur vidéo",
+    failed: "Impossible de lire cette vidéo ici. Ouvrez-la avec le lien ci-dessus.",
+    showAsLink: "Afficher comme simple lien",
+  },
   externalLinkDialog: {
     title: "Insérer un lien",
     editTitle: "Modifier le lien",

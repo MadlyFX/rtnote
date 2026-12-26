@@ -2782,6 +2782,14 @@ export const ja = {
     externalLinkEdit: "リンクを編集",
     externalLinkShortcut: "リンクを挿入（Ctrl/⌘K）",
   },
+  videoEmbed: {
+    load: "{{host}} の動画を読み込む",
+    open: "{{host}} で見る",
+    hint: "選択するまで {{host}} からは何も読み込みません。",
+    player: "動画プレーヤー",
+    failed: "この動画をここで再生できませんでした。上のリンクから開いてください。",
+    showAsLink: "通常のリンクとして表示",
+  },
   externalLinkDialog: {
     title: "リンクを挿入",
     editTitle: "リンクを編集",

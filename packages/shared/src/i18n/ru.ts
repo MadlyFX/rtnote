@@ -2793,6 +2793,14 @@ export const ru = {
     externalLinkEdit: "Изменить ссылку",
     externalLinkShortcut: "Вставить ссылку (Ctrl/⌘K)",
   },
+  videoEmbed: {
+    load: "Загрузить видео с {{host}}",
+    open: "Смотреть на {{host}}",
+    hint: "До нажатия с {{host}} ничего не загружается.",
+    player: "Видеоплеер",
+    failed: "Не удалось воспроизвести видео здесь. Откройте его по ссылке выше.",
+    showAsLink: "Показать как обычную ссылку",
+  },
   externalLinkDialog: {
     title: "Вставить ссылку",
     editTitle: "Изменить ссылку",

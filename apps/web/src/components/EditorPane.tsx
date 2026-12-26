@@ -89,6 +89,7 @@ import {
   type SlashCommandActions,
   type SlashCommandLabels,
 } from "./editor/SlashCommandMenu";
+import { createVideoEmbedExtension, pasteVideoUrl, videoEmbedLabels } from "./editor/VideoEmbed";
 import { formatNoteHeadingLinkText, type LoadTargetMemoHeadings } from "./editor/note-link-headings";
 import {
   createNoteLinkSuggestionExtension,
@@ -774,6 +775,8 @@ const RichEditorPane = ({
       getLabels: () => slashCommandLabelsRef.current,
     });
   }
+  const videoEmbedLabelsRef = useRef(videoEmbedLabels(t));
+  videoEmbedLabelsRef.current = videoEmbedLabels(t);
   const noteHeadingLabels = {
     chooseSection: t("noteLinkPicker.chooseSection"),
     searchSectionPlaceholder: t("noteLinkPicker.searchSectionPlaceholder"),
@@ -1277,6 +1280,7 @@ const RichEditorPane = ({
       }),
       slashCommandExtensionRef.current,
       noteLinkSuggestionExtensionRef.current,
+      createVideoEmbedExtension(() => videoEmbedLabelsRef.current),
     ],
     content: memo
       ? resolveMemoContentDoc(memo.contentJson, memo.contentMarkdown, memo)
@@ -1381,7 +1385,7 @@ const RichEditorPane = ({
         const files = getResourceFilesFromDataTransfer(event.clipboardData);
 
         if (files.length === 0) {
-          return pasteBlockMarkdown(view, event.clipboardData);
+          return pasteVideoUrl(view, event.clipboardData) || pasteBlockMarkdown(view, event.clipboardData);
         }
 
         // Spreadsheets attach a picture of the copied cells. Paste the cells.
