@@ -3021,6 +3021,8 @@ export const fr = {
     description: "Migrez vos notes depuis des plateformes tierces grâce à l'importation par lot recommandée avec MCP et des agents IA."
   },
   session: {
+    desktopSignOutDescription: "Après la déconnexion, vous pouvez changer l’adresse de l’instance. Hors ligne, seule la session de cet appareil est fermée ; les notes locales et les modifications en attente restent liées à l’instance d’origine.",
+    logoutFailed: "Impossible de terminer la déconnexion. Veuillez réessayer.",
     loggingOut: "Déconnexion en cours...",
     logout: "Se déconnecter"
   },
@@ -3059,7 +3061,6 @@ export const fr = {
     location: "Localisation : {{location}}",
     lastSeen: "Dernière activité : {{time}}",
     signedIn: "Connecté : {{time}}",
-    revokeCurrent: "Se déconnecter",
     revokeDevice: "Déconnecter l'appareil",
     revokeOthers: "Déconnecter tous les autres appareils",
     revokeDeviceTitle: "Déconnecter cet appareil ?",

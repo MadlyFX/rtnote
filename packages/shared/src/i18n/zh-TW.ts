@@ -2896,6 +2896,8 @@ export const zhTW = {
     description: "支援從第三方平臺快速遷移筆記，推薦使用 MCP 與 AI Agent 批次匯入。",
   },
   session: {
+    desktopSignOutDescription: "登出後可更換實例位址。離線登出僅清除本機登入狀態；本機筆記和待同步變更保留在原實例下。",
+    logoutFailed: "無法完成登出，請重試。",
     loggingOut: "安全退出中...",
     logout: "退出登入",
   },
@@ -2934,7 +2936,6 @@ export const zhTW = {
     location: "位置：{{location}}",
     lastSeen: "上次訪問：{{time}}",
     signedIn: "登入時間：{{time}}",
-    revokeCurrent: "退出當前登入",
     revokeDevice: "退出此裝置",
     revokeOthers: "退出其他所有裝置",
     revokeDeviceTitle: "讓此裝置退出登入？",
