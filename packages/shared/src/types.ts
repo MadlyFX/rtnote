@@ -213,6 +213,38 @@ export type CreatedApiToken = {
   apiToken: ApiToken;
 };
 
+export type McpOAuthClientMetadata = {
+  clientId: string;
+  /** Host of the verified client address. The only part of the identity the client cannot make up. */
+  clientHost: string;
+  /** The name the client gave itself. Not verified. */
+  clientName: string;
+  redirectUri: string;
+  /** True when access goes to a program on the person's own device. */
+  redirectsToThisDevice: boolean;
+  requestedScopes: string[];
+  defaultGrantedScopes: string[];
+};
+
+export type McpOAuthAuthorizeResponse = {
+  redirectUrl: string;
+};
+
+export type McpOAuthGrant = {
+  id: string;
+  clientId: string;
+  clientName: string;
+  scopes: string[];
+  notebookIds: string[] | null;
+  notebookAccessLevel: TokenNotebookAccessLevel;
+  lastUsedAt: string | null;
+  createdAt: string;
+};
+
+export type ListMcpOAuthGrantsResponse = {
+  grants: McpOAuthGrant[];
+};
+
 export type TagSummary = {
   name: string;
   memoCount: number;

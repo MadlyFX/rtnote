@@ -2,7 +2,8 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Copy, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
-import type { ApiToken, ApiTokenUpdateInput, Notebook } from "@rtnote/shared";
+import { ApiRequestError } from "@rtnote/client";
+import type { ApiToken, ApiTokenUpdateInput, McpOAuthGrant, Notebook } from "@rtnote/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -98,7 +99,7 @@ interface AccessLevelPickerProps {
   onChange: (accessLevel: TokenAccessLevel) => void;
 }
 
-const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: AccessLevelPickerProps & { name?: string }) => {
+export const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: AccessLevelPickerProps & { name?: string }) => {
   const { t } = useTranslation();
   const options: TokenAccessLevel[] = ["full", "read-only", "custom"];
 
@@ -107,7 +108,7 @@ const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: Acc
       <div
         role="radiogroup"
         aria-label={t("mcp.accessLevelTitle")}
-        className="inline-flex h-9 shrink-0 items-center rounded-md bg-slate-200/70 p-0.5"
+        className="inline-flex min-h-9 max-w-full items-center justify-self-start rounded-md bg-slate-200/70 p-0.5"
       >
         {options.map((option) => {
           const checked = value === option;
@@ -119,7 +120,7 @@ const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: Acc
                 <label
                   htmlFor={inputId}
                   className={cn(
-                    "flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-normal transition-all focus-within:ring-2 focus-within:ring-slate-900/15",
+                    "flex min-h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-normal transition-all focus-within:ring-2 focus-within:ring-slate-900/15",
                     checked
                       ? "bg-card text-slate-950 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -159,7 +160,7 @@ interface NotebookGrantEditorProps {
   idPrefix: string;
 }
 
-const NotebookGrantEditor = ({ notebooks, draft, onChange, idPrefix }: NotebookGrantEditorProps) => {
+export const NotebookGrantEditor = ({ notebooks, draft, onChange, idPrefix }: NotebookGrantEditorProps) => {
   const { t } = useTranslation();
   const treeRows = useMemo(() => buildNotebookTreeRows(notebooks), [notebooks]);
   const parentById = useMemo(() => new Map(notebooks.map((notebook) => [notebook.id, notebook.parentId])), [notebooks]);
@@ -248,7 +249,7 @@ const NotebookGrantEditor = ({ notebooks, draft, onChange, idPrefix }: NotebookG
                     <label
                       htmlFor={inputId}
                       className={cn(
-                        "flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-normal transition-all focus-within:ring-2 focus-within:ring-slate-900/15",
+                        "flex min-h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-normal transition-all focus-within:ring-2 focus-within:ring-slate-900/15",
                         checked ? "bg-card text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-900",
                       )}
                     >
@@ -577,6 +578,119 @@ const TokenEditDialog = ({ token, availableScopes, notebooks, isSaving, error, o
   );
 };
 
+const isMissingRoute = (error: unknown) => error instanceof ApiRequestError && error.status === 404;
+
+interface ConnectedAppsProps {
+  availableScopes: string[];
+  notebooksById: ReadonlyMap<string, Notebook>;
+}
+
+const getClientHost = (clientId: string) => {
+  try {
+    return new URL(clientId).host;
+  } catch {
+    return clientId;
+  }
+};
+
+/** Apps that a person let in with sign-in instead of an access token. */
+const ConnectedApps = ({ availableScopes, notebooksById }: ConnectedAppsProps) => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [grantToRevoke, setGrantToRevoke] = useState<McpOAuthGrant | null>(null);
+  const grantsQuery = useQuery({
+    queryKey: ["mcp-oauth-grants"],
+    queryFn: () => api.listMcpOAuthGrants(),
+    retry: (count, error) => !isMissingRoute(error) && count < 3,
+  });
+  const revokeMutation = useMutation({
+    mutationFn: api.revokeMcpOAuthGrant,
+    onSuccess: () => setGrantToRevoke(null),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["mcp-oauth-grants"] }),
+  });
+
+  // A desktop app can be newer than the server it talks to.
+  if (isMissingRoute(grantsQuery.error)) return null;
+
+  const grants = grantsQuery.data?.grants;
+  return (
+    <section className="grid gap-3">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-normal text-slate-500">{t("mcp.oauthGrants.title")}</span>
+        {grants ? (
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">{grants.length}</span>
+        ) : null}
+      </div>
+      {!grants?.length ? (
+        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+          {t(`mcp.oauthGrants.${grants ? "empty" : grantsQuery.isError ? "loadFailed" : "loading"}`)}
+        </div>
+      ) : (
+        <ul className="grid gap-2.5">
+          {grants.map((grant) => {
+            const level = getStoredTokenAccessLevel(grant.scopes, availableScopes, grant.notebookIds);
+            const notebookNames = getTokenNotebookNames(grant.notebookIds, notebooksById);
+            return (
+              <li
+                key={grant.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-card px-3.5 py-3"
+              >
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-medium text-slate-900">{grant.clientName}</span>
+                    <span className="truncate text-xs text-slate-500">{getClientHost(grant.clientId)}</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-normal text-slate-600">
+                      {t(`mcp.accessLevels.${level}.label`)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                    <span>{t("mcp.oauthGrants.createdAtLabel", { time: formatDateTime(grant.createdAt) })}</span>
+                    <span>{grant.lastUsedAt ? t("mcp.lastUsedAt", { time: formatDateTime(grant.lastUsedAt) }) : t("mcp.neverUsed")}</span>
+                    {grant.notebookIds ? (
+                      <span>
+                        {notebookNames.length > 0
+                          ? t("mcp.notebookAccessSummary", {
+                              notebooks: notebookNames.join(", "),
+                              access: t(`mcp.notebookAccessLevel.${grant.notebookAccessLevel}.label`),
+                            })
+                          : t("mcp.notebookAccessNone")}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 px-2.5 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                  type="button"
+                  onClick={() => {
+                    revokeMutation.reset();
+                    setGrantToRevoke(grant);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t("mcp.oauthGrants.revoke")}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {grantToRevoke ? (
+        <AppConfirmDialog
+          title={t("mcp.oauthGrants.revokeConfirmTitle", { name: grantToRevoke.clientName })}
+          description={revokeMutation.error?.message || t("mcp.oauthGrants.revokeConfirmDescription")}
+          confirmLabel={t("mcp.oauthGrants.revoke")}
+          isWorking={revokeMutation.isPending}
+          tone="danger"
+          onCancel={() => setGrantToRevoke(null)}
+          onConfirm={() => revokeMutation.mutate(grantToRevoke.id)}
+        />
+      ) : null}
+    </section>
+  );
+};
+
 export const McpConfigCard = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -667,14 +781,14 @@ export const McpConfigCard = () => {
         </CardHeader>
         <CardContent className="grid gap-5 p-4 pt-0 sm:px-5 sm:pb-5">
           <div className="rounded-lg border border-slate-200/70 bg-slate-50/50 p-3 sm:p-3.5">
-            <form className="flex flex-col gap-2.5 sm:flex-row sm:items-center" onSubmit={handleSubmit}>
+            <form className="flex flex-wrap items-center gap-2.5" onSubmit={handleSubmit}>
               <Input
-                className="h-9 min-w-0 flex-1 bg-card text-xs"
+                className="h-9 min-w-0 grow basis-48 bg-card text-xs"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder={t("mcp.namePlaceholder")}
               />
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex max-w-full flex-wrap items-center gap-2">
                 <AccessLevelPicker
                   value={accessLevel}
                   onChange={setAccessLevel}
@@ -721,6 +835,8 @@ export const McpConfigCard = () => {
               onEdit={setTokenToEdit}
             />
           </section>
+
+          <ConnectedApps availableScopes={availableScopes} notebooksById={notebooksById} />
         </CardContent>
       </Card>
 

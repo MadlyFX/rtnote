@@ -3285,6 +3285,34 @@ export const de = {
       "write:resources": "Anhänge verwalten",
       "read:tags": "Tags lesen",
       "write:tags": "Tags verwalten",
+    },
+    "oauthGrants": {
+      "title": "Verbundene Apps",
+      "empty": "Noch keine Apps verbunden. Apps mit Anmeldung, zum Beispiel Claude im Web, fragen nach Ihrer Zustimmung, wenn Sie dort die obige MCP-Adresse hinzufügen.",
+      "loading": "Verbundene Apps werden geladen...",
+      "loadFailed": "Die verbundenen Apps konnten nicht geladen werden.",
+      "revoke": "Trennen",
+      "revokeConfirmTitle": "„{{name}}“ trennen?",
+      "revokeConfirmDescription": "Die App verliert sofort den Zugriff auf Ihre Notizen. Sie können sie aus der App heraus erneut verbinden.",
+      "createdAtLabel": "Verbunden {{time}}"
+    },
+    "oauthAuthorize": {
+      "title": "App verbinden",
+      "subtitle": "{{host}} möchte Ihre Notizen verwenden. Legen Sie fest, was erlaubt ist.",
+      "verifying": "App wird geprüft...",
+      "invalidTitle": "Diese Anfrage kann nicht genehmigt werden",
+      "invalidParams": "Der Link ist unvollständig. Beginnen Sie erneut in der App, die Sie verbinden möchten.",
+      "accountLabel": "Ihr Konto",
+      "clientHostLabel": "Adresse der App (geprüft)",
+      "clientNameLabel": "Von der App angegebener Name (nicht geprüft)",
+      "redirectUriLabel": "Der Zugriff geht an",
+      "deviceNotice": "Der Zugriff geht an ein Programm auf diesem Gerät. Fahren Sie nur fort, wenn Sie die Verbindung gerade selbst gestartet haben.",
+      "permissionsTitle": "Erlaubter Zugriff",
+      "deny": "Ablehnen",
+      "approve": "Zugriff erlauben",
+      "redirecting": "Zurück zur App...",
+      "returnToWorkspace": "Zurück zu den Notizen",
+      "errorGeneric": "Die App konnte nicht verbunden werden. Versuchen Sie es erneut."
     }
   },
   "advancedPlay": {

@@ -34,3 +34,10 @@
   X-Robots-Tag: noindex, nofollow, noarchive, nosnippet, noimageindex
   Cache-Control: private, no-store
   Referrer-Policy: no-referrer
+
+# Approving an app: never inside another site's frame, never cached.
+/oauth/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Cache-Control: private, no-store
+  Referrer-Policy: no-referrer

@@ -68,7 +68,23 @@ bun run cli -- profile set personal --url https://notes.example.com --token "<to
 bun /path/to/rtnote/scripts/rtnote-mcp-stdio.mjs --profile personal
 ```
 
-You can use the `RTNOTE_URL` and `RTNOTE_TOKEN` environment variables instead of `--profile`. OAuth-only connectors cannot connect directly. Use the bridge if your client can launch a local command.
+You can use the `RTNOTE_URL` and `RTNOTE_TOKEN` environment variables instead of `--profile`.
+
+### Apps that sign in instead of using a token
+
+Some apps, such as Claude on the web, ask only for the server address and then send you to RTNote to approve them:
+
+1. Add `https://notes.example.com/mcp` in the app.
+2. Sign in to RTNote if it asks, and check the **App address** on the page that opens. The app chooses its own name, so trust the address, not the name.
+3. Choose full access, read only, or selected notebooks, then select **Allow access**.
+
+Approved apps are listed under **Connected apps** on the same settings page as your tokens. **Disconnect** stops an app at once. An app that has not connected for 30 days has to ask again. Changing your password does not disconnect apps; disabling an account does.
+
+This needs:
+
+- An address that the app can reach. Web apps connect from their own servers, so RTNote must be on the internet with HTTPS. A reverse proxy must pass on the `Host` header and set `X-Forwarded-Proto: https`.
+- Sign-in turned on for the server. The public demo and servers without a password cannot approve apps.
+- An app that identifies itself with a client metadata address (OAuth 2.1 with PKCE). RTNote does not offer dynamic client registration or client secrets. Use a token or the bridge for other apps.
 
 ### Limit a token to notebooks
 
@@ -108,6 +124,7 @@ Keyword searches with `search_memos` also return a `snippet` of up to 200 charac
 |---|---|
 | `401` with "Authentication required" | The client sent no credentials. Check that the `Authorization` header is set, including the header name and the `Bearer ` prefix. |
 | `401` with `error="invalid_token"` in the `WWW-Authenticate` header | The token was sent but rejected. Check that it belongs to this instance; if it was deleted or replaced, create a new token and update the client. |
+| "This request cannot be approved" when an app sends you to RTNote | The message below it says why, for example that the app's metadata could not be fetched, or that sign-in is off. Start again from the app after you fix it. |
 | `403` "Origin is not allowed" | A browser-based client sent a foreign `Origin`. Run the client outside the browser or through the stdio bridge. |
 | The client reports invalid JSON or an HTML page | The URL does not point at `/mcp` on the server (for example a typo, `//mcp`, or the desktop app address). |
 | `notebook_access_denied` | The token is limited to selected notebooks. Edit it under **Profile** → **API / MCP** and add the notebook, or choose **Read and write**. |

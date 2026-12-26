@@ -10,7 +10,7 @@ import { fetchRTNoteApp } from "../apps/api/src/index.ts";
 import { isNotebookSitePagePath, renderNotebookSitePage } from "../apps/api/src/notebook-site-page.ts";
 import { isPublicMemoSharePagePath, renderPublicMemoSharePage } from "../apps/api/src/share-page.ts";
 import { isPublicFormPagePath, isWebManifestPath, renderPublicFormPage, renderWebManifest } from "../apps/api/src/public-page-branding.ts";
-import { isPublicPagePath, PUBLIC_PAGE_HEADERS } from "../packages/shared/src/public-page-headers.ts";
+import { APPROVAL_PAGE_HEADERS, isApprovalPagePath, isPublicPagePath, PUBLIC_PAGE_HEADERS } from "../packages/shared/src/public-page-headers.ts";
 import { nodePublicFetch } from "../apps/api/src/node-public-network.ts";
 import { createSelfHostedStorageAdapter } from "../apps/api/src/self-hosted-storage-adapter.ts";
 import { resolveSelfHostedConfig } from "./self-hosted-config.mjs";
@@ -156,6 +156,7 @@ const serveStatic = async (request) => {
           "Content-Type": "text/html; charset=utf-8",
           // Share and form links render the app shell; keep them out of search indexes and caches.
           ...(isPublicPagePath(url.pathname) ? PUBLIC_PAGE_HEADERS : {}),
+          ...(isApprovalPagePath(url.pathname) ? APPROVAL_PAGE_HEADERS : {}),
         },
       })
     : new Response("Web build not found. Run bun run build:web first.", { status: 503 });

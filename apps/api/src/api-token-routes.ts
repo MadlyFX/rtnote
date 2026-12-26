@@ -73,7 +73,7 @@ const getApiTokenRow = (
  * silently grant nothing. Deleting a listed notebook later just narrows the
  * token. Returns an error response, or null when every id is valid.
  */
-const validateNotebookIds = async (
+export const validateNotebookIds = async (
   context: AppContext,
   workspaceId: string,
   ids: string[],

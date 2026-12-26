@@ -214,6 +214,8 @@ export default defineConfig({
               request.mode === "navigate" &&
               // Share HTML includes the note. Leave it out of the shared navigation cache.
               !/^\/(?:share|s)\//.test(url.pathname) &&
+              // Each sign-in address is used once and holds request details.
+              !url.pathname.startsWith("/oauth/") &&
               !["/mobile-edit.html", "/note-print.html", "/tiptap-ime-test.html"].includes(url.pathname),
             handler: "NetworkFirst",
             options: {
@@ -303,6 +305,10 @@ export default defineConfig({
         changeOrigin: true,
       },
       "/mcp": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: true,
+      },
+      "/.well-known": {
         target: "http://127.0.0.1:8787",
         changeOrigin: true,
       },

@@ -3285,6 +3285,34 @@ export const es = {
       "write:resources": "Gestionar archivos adjuntos",
       "read:tags": "Leer etiquetas",
       "write:tags": "Gestionar etiquetas",
+    },
+    "oauthGrants": {
+      "title": "Aplicaciones conectadas",
+      "empty": "Aún no hay aplicaciones conectadas. Las que admiten inicio de sesión, como Claude en la web, piden tu aprobación cuando añades la dirección MCP de arriba.",
+      "loading": "Cargando aplicaciones conectadas...",
+      "loadFailed": "No se pudieron cargar las aplicaciones conectadas.",
+      "revoke": "Desconectar",
+      "revokeConfirmTitle": "¿Desconectar “{{name}}”?",
+      "revokeConfirmDescription": "Pierde el acceso a tus notas de inmediato. Puedes volver a conectarla desde la aplicación.",
+      "createdAtLabel": "Conectada {{time}}"
+    },
+    "oauthAuthorize": {
+      "title": "Conectar una aplicación",
+      "subtitle": "{{host}} quiere usar tus notas. Elige qué puede hacer.",
+      "verifying": "Comprobando la aplicación...",
+      "invalidTitle": "Esta solicitud no se puede aprobar",
+      "invalidParams": "El enlace está incompleto. Empieza de nuevo desde la aplicación que quieres conectar.",
+      "accountLabel": "Tu cuenta",
+      "clientHostLabel": "Dirección de la aplicación (verificada)",
+      "clientNameLabel": "Nombre que da la aplicación (sin verificar)",
+      "redirectUriLabel": "El acceso se envía a",
+      "deviceNotice": "El acceso va a un programa de este dispositivo. Continúa solo si acabas de iniciar la conexión.",
+      "permissionsTitle": "Qué puede hacer",
+      "deny": "Denegar",
+      "approve": "Permitir acceso",
+      "redirecting": "Volviendo a la aplicación...",
+      "returnToWorkspace": "Volver a las notas",
+      "errorGeneric": "No se pudo conectar la aplicación. Inténtalo de nuevo."
     }
   },
   "advancedPlay": {

@@ -268,6 +268,27 @@ export const ApiTokenCreateSchema = z.object({
   notebookAccessLevel: TokenNotebookAccessLevelSchema.optional(),
 });
 
+/** A person's answer to an MCP client that asked for access. */
+export const McpOAuthAuthorizeSchema = z
+  .object({
+    clientId: z.string().trim().min(1).max(2048),
+    redirectUri: z.string().trim().min(1).max(2048),
+    // Some clients pack a lot into state; Google account linking exceeds 2 KB.
+    state: z.string().max(16384).optional(),
+    codeChallenge: z.string().trim().min(43).max(128),
+    codeChallengeMethod: z.literal("S256"),
+    resource: z.string().trim().max(2048).nullable().optional(),
+    scope: z.string().trim().max(1024).nullable().optional(),
+    decision: z.enum(["approve", "deny"]),
+    scopes: z.array(z.string().trim().min(1).max(80)).min(1).max(32).optional(),
+    /** Null = every notebook. An approval must say which it is. */
+    notebookIds: TokenNotebookIdsSchema.nullable().optional(),
+    notebookAccessLevel: TokenNotebookAccessLevelSchema.optional(),
+  })
+  .refine((input) => input.decision !== "approve" || input.scopes !== undefined, "scopes is required to approve access.")
+  .refine((input) => input.decision !== "approve" || input.notebookIds !== undefined, "notebookIds is required to approve access. Send null for every notebook.")
+  .refine((input) => input.notebookIds?.length !== 0, "Choose at least one notebook.");
+
 export const ApiTokenUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
@@ -445,6 +466,7 @@ export type UserCreateInput = z.infer<typeof UserCreateSchema>;
 export type UserUpdateInput = z.infer<typeof UserUpdateSchema>;
 export type ApiTokenCreateInput = z.infer<typeof ApiTokenCreateSchema>;
 export type ApiTokenUpdateInput = z.infer<typeof ApiTokenUpdateSchema>;
+export type McpOAuthAuthorizeInput = z.infer<typeof McpOAuthAuthorizeSchema>;
 export type TagRenameInput = z.infer<typeof TagRenameSchema>;
 export type ResourceUpdateInput = z.infer<typeof ResourceUpdateSchema>;
 export type ObjectStorageSettingsUpdateInput = z.infer<typeof ObjectStorageSettingsUpdateSchema>;
