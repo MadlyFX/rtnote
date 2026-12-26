@@ -140,6 +140,18 @@ final class ChromeParityTests: XCTestCase {
         )
     }
 
+    func testMemoEditViewStoresNotesWhenLeavingTheForeground() throws {
+        let src = try readShippedSource("Features/Workspace/MemoEditView.swift")
+
+        XCTAssertTrue(src.contains("if phase != .active { saveForBackground() }"), "editor must save when the app leaves the foreground")
+        XCTAssertTrue(src.contains("hasPersistableCreateContent"), "new notes save on their own, blank ones do not")
+        XCTAssertFalse(
+            src.contains("guard let memoId, !memoId.hasPrefix(\"local:\") else {"),
+            "editing an offline local: memo must persist updates instead of dropping them"
+        )
+        XCTAssertFalse(src.contains("client.createMemo("), "only the outbox may create notes, or one note could be created twice")
+    }
+
     func testMemoDetailViewUsesDetailChromeAndEditFab() throws {
         let src = try readShippedSource("Features/Workspace/MemoDetailView.swift")
         XCTAssertTrue(src.contains("DetailMemoChrome.header") || src.contains("detailHeader"), src)

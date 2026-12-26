@@ -4,6 +4,7 @@ actor OutboxFlusher {
     private let outbox: SyncOutboxRepository
     private let mirror: LocalMirrorRepository
     private let client: APIClient
+    private var lastFlush: Task<SyncRunResult, Error>?
 
     init(outbox: SyncOutboxRepository, mirror: LocalMirrorRepository, client: APIClient) {
         self.outbox = outbox
@@ -11,7 +12,20 @@ actor OutboxFlusher {
         self.client = client
     }
 
+    /// Flushes run one after another: two at once could send the same create twice.
+    /// Each runs in its own task, so a cancelled autosave cannot abort a create the
+    /// server has already received.
     func flush(scope: String, force: Bool = false) async throws -> SyncRunResult {
+        let previous = lastFlush
+        let task: Task<SyncRunResult, Error> = Task {
+            _ = await previous?.result
+            return try await performFlush(scope: scope, force: force)
+        }
+        lastFlush = task
+        return try await task.value
+    }
+
+    private func performFlush(scope: String, force: Bool) async throws -> SyncRunResult {
         if force {
             try outbox.armImmediateRetry(scope: scope)
         }
@@ -24,32 +38,10 @@ actor OutboxFlusher {
 
             do {
                 let memo = try await syncItem(scope: scope, item: item)
-                let removed = try outbox.remove(scope: scope, id: item.id, expectedVersion: item.version)
-                if removed {
-                    if item.kind == .memoCreate, item.memoId.hasPrefix("local:") {
-                        try mirror.replaceLocalMemoId(scope: scope, temporaryId: item.memoId, memo: memo)
-                    } else if item.kind == .memoUpdate, item.memoId != memo.id {
-                        // Local-only / never-cloud id remapped onto a new server row.
-                        try mirror.replaceLocalMemoId(scope: scope, temporaryId: item.memoId, memo: memo)
-                    } else {
-                        try mirror.upsertMemo(scope: scope, memo: memo)
-                    }
-                } else if item.kind == .memoCreate {
-                    let promoted = try outbox.promoteCreateToUpdate(
-                        scope: scope,
-                        createId: item.id,
-                        expectedVersion: item.version,
-                        memo: memo
-                    )
-                    if promoted {
-                        try mirror.replaceLocalMemoId(scope: scope, temporaryId: item.memoId, memo: memo)
-                    } else {
-                        // User cancelled while in flight — soft-delete remote orphan.
-                        try? await client.deleteMemo(id: memo.id, permanent: false)
-                    }
-                } else {
-                    try outbox.rebaseUpdate(scope: scope, id: item.id, syncedVersion: item.version, memo: memo)
-                    try mirror.upsertMemo(scope: scope, memo: memo)
+                let stored = try await storeSynced(scope: scope, item: item, memo: memo)
+                if !stored {
+                    // User cancelled while in flight — soft-delete remote orphan.
+                    try? await client.deleteMemo(id: memo.id, permanent: false)
                 }
                 result.synced += 1
             } catch {
@@ -76,6 +68,35 @@ actor OutboxFlusher {
         return result
     }
 
+    /// Settle a sent item in the outbox and mirror. Returns false when a create was cancelled.
+    /// Runs on the main actor, where the editor saves, so an edit is stored either before
+    /// or after the `local:` id becomes a server id, never in between.
+    @MainActor
+    private func storeSynced(scope: String, item: OutboxItem, memo: MemoDetail) throws -> Bool {
+        if try outbox.remove(scope: scope, id: item.id, expectedVersion: item.version) {
+            // A `local:` or never-cloud id is remapped onto the new server row.
+            if item.memoId != memo.id {
+                try mirror.replaceLocalMemoId(scope: scope, temporaryId: item.memoId, memo: memo)
+            } else {
+                try mirror.upsertMemo(scope: scope, memo: memo)
+            }
+            return true
+        }
+        if item.kind == .memoCreate {
+            guard let promoted = try outbox.promoteCreateToUpdate(
+                scope: scope,
+                createId: item.id,
+                expectedVersion: item.version,
+                memo: memo
+            ) else { return false }
+            try mirror.replaceLocalMemoId(scope: scope, temporaryId: item.memoId, memo: promoted)
+            return true
+        }
+        let rebased = try outbox.rebaseUpdate(scope: scope, id: item.id, syncedVersion: item.version, memo: memo)
+        try mirror.upsertMemo(scope: scope, memo: rebased ?? memo)
+        return true
+    }
+
     private func syncItem(scope: String, item: OutboxItem) async throws -> MemoDetail {
         switch item.kind {
         case .memoCreate:
@@ -91,7 +112,7 @@ actor OutboxFlusher {
             )
             // Older servers build contentJson from Markdown only, losing image
             // widths. Keep the local TipTap JSON on the mirror for display.
-            if let local = Self.parseContentJson(payload.contentJson) {
+            if let local = Self.createContentJson(payload.contentJson, markdown: payload.contentMarkdown) {
                 memo.contentJson = local
             }
             return memo
@@ -155,7 +176,7 @@ actor OutboxFlusher {
                         title: payload.title,
                         isPinned: nil,
                         contentMarkdown: payload.contentMarkdown,
-                        contentJson: Self.parseContentJson(payload.contentJson),
+                        contentJson: Self.createContentJson(payload.contentJson, markdown: payload.contentMarkdown),
                         tags: payload.tags
                     )
                 }
@@ -175,7 +196,7 @@ actor OutboxFlusher {
                 title: payload.title,
                 isPinned: nil,
                 contentMarkdown: payload.contentMarkdown,
-                contentJson: Self.parseContentJson(payload.contentJson),
+                contentJson: Self.createContentJson(payload.contentJson, markdown: payload.contentMarkdown),
                 tags: payload.tags
             )
         } catch {
@@ -216,13 +237,13 @@ actor OutboxFlusher {
         )
         // Older servers build contentJson from Markdown only. Prefer the local
         // TipTap JSON on the mirror so detail/edit keep the user's formatting.
-        if let local = Self.parseContentJson(payload.contentJson) {
+        if let local = Self.createContentJson(payload.contentJson, markdown: payload.contentMarkdown) {
             memo.contentJson = local
         }
         return memo
     }
 
-    /// JSON to send with a create, or nil when it is only the empty placeholder
+    /// JSON to send with a create or update, or nil when it is only the empty placeholder
     /// that template and clip seeds carry before the editor emits content.
     static func createContentJson(_ raw: String?, markdown: String?) -> JSONValue? {
         guard let raw else { return nil }

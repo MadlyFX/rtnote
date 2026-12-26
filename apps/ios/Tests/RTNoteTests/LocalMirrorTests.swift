@@ -114,4 +114,95 @@ final class LocalMirrorTests: XCTestCase {
         XCTAssertEqual(payload.contentMarkdown, "two")
         XCTAssertEqual(payload.tags, ["t"])
     }
+
+    func testPromoteCreateKeepsNewerLocalContentOnTheServerId() throws {
+        let outbox = SyncOutboxRepository(dbQueue: try AppDatabase.makeEmpty())
+        let scope = "s"
+        try outbox.enqueueCreate(
+            scope: scope,
+            payload: MemoCreatePayload(
+                memoId: "local:1",
+                title: "Initial",
+                contentMarkdown: "first",
+                notebookId: "nb",
+                tags: ["a"],
+                createdAt: RTNoteDate.nowString()
+            )
+        )
+        // The user keeps typing while the create is on its way.
+        let json = #"{"type":"doc","content":[{"type":"paragraph","attrs":{"textAlign":"center"},"content":[{"type":"text","text":"newer"}]}]}"#
+        try outbox.enqueueUpdate(scope: scope, payload: updatePayload(memoId: "local:1", title: "Updated", json: json))
+
+        let promoted = try outbox.promoteCreateToUpdate(
+            scope: scope,
+            createId: SyncOutboxRepository.createQueueId(memoId: "local:1"),
+            expectedVersion: 1,
+            memo: serverMemo(revision: 1)
+        )
+        XCTAssertEqual(promoted?.id, "srv-1")
+        XCTAssertEqual(promoted?.revision, 1)
+        XCTAssertEqual(promoted?.contentHash, "hash-1")
+        XCTAssertEqual(promoted?.title, "Updated")
+        XCTAssertEqual(promoted?.contentJson, try JSONValue.parse(json))
+
+        let items = try outbox.listItems(scope: scope)
+        XCTAssertEqual(items.map(\.kind), [.memoUpdate])
+        XCTAssertEqual(items.first?.memoId, "srv-1")
+        XCTAssertEqual(try items.first?.updatePayload().contentJson, json)
+        XCTAssertEqual(try items.first?.updatePayload().expectedRevision, 1)
+    }
+
+    func testPromoteCancelledCreateReturnsNil() throws {
+        let outbox = SyncOutboxRepository(dbQueue: try AppDatabase.makeEmpty())
+        XCTAssertNil(
+            try outbox.promoteCreateToUpdate(
+                scope: "s",
+                createId: SyncOutboxRepository.createQueueId(memoId: "local:gone"),
+                expectedVersion: 1,
+                memo: serverMemo(revision: 1)
+            )
+        )
+    }
+
+    func testRebaseUpdateKeepsNewerLocalContentOnTheNewRevision() throws {
+        let outbox = SyncOutboxRepository(dbQueue: try AppDatabase.makeEmpty())
+        let scope = "s"
+        let json = #"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"newer"}]}]}"#
+        try outbox.enqueueUpdate(scope: scope, payload: updatePayload(memoId: "srv-1", title: "Sent", json: nil))
+        try outbox.enqueueUpdate(scope: scope, payload: updatePayload(memoId: "srv-1", title: "Typed later", json: json))
+
+        let id = SyncOutboxRepository.updateQueueId(memoId: "srv-1")
+        let rebased = try outbox.rebaseUpdate(scope: scope, id: id, syncedVersion: 1, memo: serverMemo(revision: 2))
+        XCTAssertEqual(rebased?.revision, 2)
+        XCTAssertEqual(rebased?.title, "Typed later")
+        XCTAssertEqual(rebased?.contentJson, try JSONValue.parse(json))
+        XCTAssertEqual(try outbox.listItems(scope: scope).first?.updatePayload().expectedRevision, 2)
+    }
+
+    private func updatePayload(memoId: String, title: String, json: String?) -> MemoUpdatePayload {
+        MemoUpdatePayload(
+            memoId: memoId,
+            expectedRevision: 0,
+            expectedContentHash: "",
+            title: title,
+            contentMarkdown: "newer",
+            contentJson: json,
+            notebookId: "nb",
+            tags: ["a"]
+        )
+    }
+
+    private func serverMemo(revision: Int) -> MemoDetail {
+        var memo = MemoDetail.localPlaceholder(
+            id: "srv-1",
+            notebookId: "nb",
+            title: "Initial",
+            contentMarkdown: "first",
+            tags: ["a"],
+            createdAt: RTNoteDate.nowString()
+        )
+        memo.revision = revision
+        memo.contentHash = "hash-\(revision)"
+        return memo
+    }
 }

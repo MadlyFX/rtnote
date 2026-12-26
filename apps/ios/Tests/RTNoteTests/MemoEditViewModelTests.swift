@@ -80,4 +80,41 @@ final class MemoEditViewModelTests: XCTestCase {
         XCTAssertFalse(model.isUploading)
         XCTAssertNotNil(model.error)
     }
+
+    func testBlankCreateIsNotWorthStoring() {
+        let model = MemoEditViewModel()
+        XCTAssertFalse(model.hasPersistableCreateContent())
+        model.title = " \(MemoTitle.defaultTitle) "
+        model.contentMarkdown = " \n"
+        model.contentJSON = #"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":" "},{"type":"hardBreak"}]}]}"#
+        XCTAssertFalse(model.hasPersistableCreateContent())
+    }
+
+    func testCreateWithTitleTagTextOrBlockIsWorthStoring() {
+        let titled = MemoEditViewModel()
+        titled.title = "Quick thought"
+        XCTAssertTrue(titled.hasPersistableCreateContent())
+
+        let tagged = MemoEditViewModel()
+        tagged.tagsText = "inbox"
+        XCTAssertTrue(tagged.hasPersistableCreateContent())
+
+        let seeded = MemoEditViewModel()
+        seeded.contentMarkdown = "Buy milk"
+        XCTAssertTrue(seeded.hasPersistableCreateContent())
+
+        for type in ["image", "horizontalRule", EditorContentCodec.voiceMemoNodeType] {
+            let model = MemoEditViewModel()
+            model.contentJSON = "{\"type\":\"doc\",\"content\":[{\"type\":\"\(type)\"}]}"
+            XCTAssertTrue(model.hasPersistableCreateContent(), type)
+        }
+    }
+
+    func testFailedCreateCommitStaysDirty() async {
+        enum Failure: Error { case expected }
+        let model = MemoEditViewModel()
+        let result: String? = await model.performCreateCommit { throw Failure.expected }
+        XCTAssertNil(result)
+        XCTAssertTrue(model.isDirty)
+    }
 }
