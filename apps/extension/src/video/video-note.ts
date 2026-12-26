@@ -1,3 +1,4 @@
+import { clipMemoTitle } from "../clip-title";
 import { formatTimestamp, sectionsFromChapters } from "./transcript";
 import type { VideoCapture, VideoNoteToast } from "./types";
 
@@ -20,9 +21,7 @@ export type VideoNoteLabels = {
 const COVER_PLACEHOLDER = "EDGEVERRESOURCEID";
 
 export const videoNoteTitle = (title: string, fallback: string) => {
-  const clean = title.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-  const value = clean || fallback;
-  return value.length > 160 ? value.slice(0, 160).trim() : value;
+  return clipMemoTitle(title, fallback);
 };
 
 const escapeHtmlText = (value: string) => value
