@@ -41,6 +41,8 @@ export const SHARED_EXTENSION_SOURCE_FILES = [
   "apps/web/src/components/ui/input.tsx",
   "apps/web/src/components/ui/button-tooltip.tsx",
   "apps/web/src/components/ui/tooltip.tsx",
+  "apps/web/src/lib/chunk-load-recovery.ts",
+  "apps/web/src/lib/lazy-with-retry.ts",
   "apps/web/src/lib/utils.ts",
 ];
 
