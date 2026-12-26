@@ -91,7 +91,7 @@ import {
 } from "@/lib/app-helpers";
 import { useBrowserBackLayer } from "@/lib/app-hooks";
 import { createFocusFullscreen } from "@/lib/focus-fullscreen";
-import { sortDesktopTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
+import { sortTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
 import {
   cacheMemoDetail,
   evictIdleMemoDetails,
@@ -587,7 +587,13 @@ export const WorkspaceApp = ({
   const [noteBodyFocusToken, setNoteBodyFocusToken] = useState(0);
   const [search, setSearch] = useState("");
   const [memoFilterMode, setMemoFilterMode] = useState<MemoFilterMode>("all");
-  const [memoSortMode, setMemoSortMode] = useState<MemoSortMode>(readMemoSortPreference);
+  // Each notebook remembers its own order; every other view shares one.
+  const sortNotebookId = memoView === "notebook" && !selectedTag ? selectedNotebookId : null;
+  const [sessionSortModes, setSessionSortModes] = useState(new Map<string | null, MemoSortMode>());
+  const memoSortMode = useMemo(
+    () => sessionSortModes.get(sortNotebookId) ?? readMemoSortPreference(sortNotebookId, sessionSortModes.get(null)),
+    [sessionSortModes, sortNotebookId],
+  );
   const [mobileEditorReturnPreview, setMobileEditorReturnPreview] = useState<MobileEditorReturnPreview | null>(() =>
     readMobileEditorReturnPreview(route.mobileEditorReturnMemoId)
   );
@@ -1197,7 +1203,7 @@ export const WorkspaceApp = ({
 
     const loadedMemos = Array.from(memoMap.values());
     return window.rtnoteDesktop?.isAvailable && (memoSortMode === "title-asc" || memoSortMode === "title-desc")
-      ? sortDesktopTitleMemoSummaries(loadedMemos, memoSortMode)
+      ? sortTitleMemoSummaries(loadedMemos, memoSortMode)
       : loadedMemos;
   }, [memosQuery.data?.pages, mobileEditorReturnPreview, memoSortMode]);
   const totalMemoCount = memosQuery.data?.pages[0]?.totalCount ?? memos.length;
@@ -2739,8 +2745,8 @@ export const WorkspaceApp = ({
 
   const handleSortModeChange = (mode: MemoSortMode) => {
     if (mode !== memoSortMode) clearPendingMemoSelection();
-    setMemoSortMode(mode);
-    writeMemoSortPreference(mode);
+    setSessionSortModes((previous) => new Map(previous).set(sortNotebookId, mode));
+    writeMemoSortPreference(mode, sortNotebookId);
   };
 
   const clearHiddenMobileSearch = () => {

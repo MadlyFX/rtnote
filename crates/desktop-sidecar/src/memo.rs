@@ -467,11 +467,13 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
     };
     let order = match params.get("sort").and_then(Value::as_str) {
         Some("created-desc") => "m.created_at DESC, m.id DESC",
+        // Notes without a stored key (trash, or older than migration 0097)
+        // get the same key from the view.
         Some("title-asc") => {
-            "COALESCE(m.title, m.excerpt) COLLATE NOCASE ASC, m.updated_at DESC, m.id DESC"
+            "COALESCE((SELECT sort_key FROM memo_title_feed WHERE id = m.id), (SELECT sort_key FROM memo_title_keys WHERE id = m.id)) ASC, m.created_at DESC, m.id DESC"
         }
         Some("title-desc") => {
-            "COALESCE(m.title, m.excerpt) COLLATE NOCASE DESC, m.updated_at DESC, m.id DESC"
+            "COALESCE((SELECT sort_key FROM memo_title_feed WHERE id = m.id), (SELECT sort_key FROM memo_title_keys WHERE id = m.id)) DESC, m.created_at DESC, m.id DESC"
         }
         _ if trash => "m.deleted_at DESC, m.id DESC",
         _ => "m.is_pinned DESC, m.updated_at DESC, m.id DESC",
@@ -825,4 +827,62 @@ pub(crate) fn restore_memo_revision(
         }),
     )?;
     memo_value(database, &memo_id, true).map(|memo| json!({ "memo": memo }))
+}
+
+#[cfg(test)]
+mod title_order_tests {
+    use super::*;
+
+    const SCHEMA: &str = "CREATE TABLE memos (
+            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL DEFAULT 'ws', notebook_id TEXT NOT NULL,
+            title TEXT, excerpt TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]',
+            is_pinned INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0,
+            is_deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '2026',
+            updated_at TEXT NOT NULL DEFAULT '2026', deleted_at TEXT);
+        CREATE TABLE memo_contents (memo_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 1,
+            content_markdown TEXT NOT NULL DEFAULT '', content_text TEXT NOT NULL DEFAULT '');";
+
+    fn insert(database: &Connection, id: &str, title: Option<&str>) {
+        database
+            .execute(
+                "INSERT INTO memos (id, notebook_id, title) VALUES (?1, 'nb', ?2)",
+                rusqlite::params![id, title],
+            )
+            .unwrap();
+        database
+            .execute("INSERT INTO memo_contents (memo_id) VALUES (?1)", [id])
+            .unwrap();
+    }
+
+    #[test]
+    fn pages_numbered_titles_naturally_with_and_without_stored_keys() {
+        let database = Connection::open_in_memory().unwrap();
+        database.execute_batch(SCHEMA).unwrap();
+        // Stored before the upgrade, so they have no key of their own.
+        insert(&database, "a", Some("Chapter 2"));
+        insert(&database, "b", Some("Chapter 10"));
+        database
+            .execute_batch(include_str!("../../../migrations/0097_memo_title_order.sql"))
+            .unwrap();
+        insert(&database, "c", Some("chapter 9"));
+        insert(&database, "d", None);
+
+        for (sort, expected) in [
+            ("title-asc", ["a", "c", "b", "d"]),
+            ("title-desc", ["d", "b", "c", "a"]),
+        ] {
+            let mut ids = Vec::new();
+            for offset in [0, 2] {
+                let page = list_memos(
+                    &database,
+                    &json!({ "sort": sort, "offset": offset, "limit": 2 }),
+                )
+                .unwrap();
+                for memo in page["memos"].as_array().unwrap() {
+                    ids.push(memo["id"].as_str().unwrap().to_owned());
+                }
+            }
+            assert_eq!(ids, expected);
+        }
+    }
 }

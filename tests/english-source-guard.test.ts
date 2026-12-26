@@ -34,10 +34,11 @@ type Exception = { path: RegExp; reason: string };
 const exceptions: Exception[] = [
   // Migrations that already ran are immutable; a fresh English baseline replaces them before 1.0.
   { path: /^migrations\/00(?:[0-8]\d|9[0-5])_[^/]+\.sql$/, reason: "migrations that already ran must not be edited" },
+  { path: /^migrations\/0097_memo_title_order\.sql$/, reason: "sorts Chinese numbered titles and the stored untitled title" },
   // Built from apps/ios/EditorSource and the shared catalogs; checked at the source.
   { path: /^apps\/ios\/(?:RTNote\/Resources\/)?EditorBundle\//, reason: "generated iOS editor bundle" },
   // Chinese values RTNote stored in user data, mapped to RTNote's on read.
-  { path: /^packages\/shared\/src\/memo-title\.ts$/, reason: "maps RTNote's stored untitled title" },
+  { path: /^packages\/shared\/src\/memo-title\.ts$/, reason: "maps RTNote's stored untitled title and sorts Chinese numbered titles" },
   { path: /^packages\/shared\/src\/rtnote-legacy-values\.ts$/, reason: "maps RTNote's stored attachment prefix and inbox name" },
   { path: /^apps\/ios\/RTNote\/Data\/Models\/RTNoteLegacyValues\.swift$/, reason: "iOS copy of RTNote's stored values" },
   { path: /^apps\/ios\/Tests\/RTNoteTests\/RTNoteLegacyValuesTests\.swift$/, reason: "tests that RTNote's stored values are still recognised" },

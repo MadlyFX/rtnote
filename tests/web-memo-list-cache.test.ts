@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { MemoSummary } from "@rtnote/shared";
-import { remapMemoIdsInLists, sortDesktopTitleMemoSummaries, updateMemoSummaryInLists, type MemoListQueryData } from "../apps/web/src/lib/memo-list-cache";
+import { remapMemoIdsInLists, sortTitleMemoSummaries, updateMemoSummaryInLists, type MemoListQueryData } from "../apps/web/src/lib/memo-list-cache";
 
 const memo = (overrides: Partial<MemoSummary> = {}): MemoSummary => ({
   id: "memo-apple",
@@ -92,7 +92,7 @@ describe("memo list cache updates", () => {
     updateMemoSummaryInLists(queryClient, memo({ id: "memo-z", title: "Zulu", revision: 2 }));
 
     const titles = queryClient.getQueryData<MemoListQueryData>(queryKey)?.pages[0]?.memos.map((item) => item.id);
-    expect(titles).toEqual(["memo-z", "memo-a", "memo-b"]);
+    expect(titles).toEqual(["memo-z", "memo-b", "memo-a"]);
   });
 
   test("removes a note when an edit no longer matches the selected exact tag", () => {
@@ -124,16 +124,18 @@ describe("desktop title list cache ordering (#750)", () => {
     else Reflect.deleteProperty(globalThis, "window");
   });
 
-  // Use the actual sidecar ORDER BY as the oracle, including its title fallback
+  // Use the actual sidecar ORDER BY as the oracle, including its title key
   // and tie breaks, rather than copying the renderer's comparator into tests.
   const desktopOrder = (memos: MemoSummary[], sort: "title-asc" | "title-desc") => {
     const order = sidecarSource.match(new RegExp(`Some\\("${sort}"\\) => \\{\\s*"([^"]+)"`))?.[1];
     expect(order).toBeDefined();
     const database = new Database(":memory:");
     try {
-      database.exec("CREATE TABLE memos (id TEXT, title TEXT, excerpt TEXT, updated_at TEXT)");
-      const insert = database.prepare("INSERT INTO memos VALUES (?, ?, ?, ?)");
-      for (const item of memos) insert.run(item.id, item.title, item.excerpt, item.updatedAt);
+      database.exec(`CREATE TABLE memos (id TEXT PRIMARY KEY, title TEXT, created_at TEXT,
+        workspace_id TEXT DEFAULT 'ws', notebook_id TEXT DEFAULT 'nb', is_pinned INTEGER DEFAULT 0, is_deleted INTEGER DEFAULT 0)`);
+      database.exec(readFileSync(new URL("../migrations/0097_memo_title_order.sql", import.meta.url), "utf8"));
+      const insert = database.prepare("INSERT INTO memos (id, title, created_at) VALUES (?, ?, ?)");
+      for (const item of memos) insert.run(item.id, item.title, item.createdAt);
       const byId = new Map(memos.map((item) => [item.id, item]));
       return database.query<{ id: string }, []>(`SELECT m.id FROM memos m ORDER BY ${order}`).all()
         .map((row) => byId.get(row.id)!);
@@ -162,7 +164,7 @@ describe("desktop title list cache ordering (#750)", () => {
     test(`matches SQLite case, Unicode, empty titles and equal-title tie breaks (${sort})`, () => {
       const queryClient = new QueryClient();
       const queryKey = ["memos", "notebook", "nb-inbox", "", "all", sort] as const;
-      const notes = [null, "", " Alpha ", "alpha", "ALPHA", "Éclair", "éclair", "\uE000", "😀", "Alpha", "\0a", "\0b"].map((title, index) => memo({
+      const notes = [null, "", " Alpha ", "alpha", "ALPHA", "Éclair", "éclair", "\uE000", "😀", "Alpha", "Part 2", "Part 10", "Part 02"].map((title, index) => memo({
         id: `memo-${index}`, title, excerpt: `Excerpt ${index}`, isPinned: index === 6,
       }));
       const updated = { ...notes[3]!, updatedAt: "2026-11-01T12:00:00.000Z", revision: 2 };
@@ -232,12 +234,12 @@ describe("desktop title list cache ordering (#750)", () => {
       const ordered = desktopOrder(notes, sort);
       const tail = { ...ordered[10]!, title: sort === "title-asc" ? "\u9fa5 changed tail" : "A changed tail" };
       const changed = notes.map(item => item.id === tail.id ? tail : item);
-      const cached = sortDesktopTitleMemoSummaries(ordered.slice(0, 50).map(item => item.id === tail.id ? tail : item), sort);
+      const cached = sortTitleMemoSummaries(ordered.slice(0, 50).map(item => item.id === tail.id ? tail : item), sort);
       const incoming = desktopOrder(changed, sort).slice(50, 100);
       const displayed = [...new Map([...cached, ...incoming].map(item => [item.id, item])).values()];
       const previousIds = displayed.map(item => item.id);
 
-      const sorted = sortDesktopTitleMemoSummaries(displayed, sort);
+      const sorted = sortTitleMemoSummaries(displayed, sort);
 
       expect(sorted.map(item => item.id)).toEqual(desktopOrder(displayed, sort).map(item => item.id));
       expect(sorted.at(-1)?.id).toBe(tail.id);
@@ -245,14 +247,14 @@ describe("desktop title list cache ordering (#750)", () => {
       expect(sorted).toHaveLength(displayed.length);
     });
 
-    for (const mutation of ["rename", "remap", "older-timestamp"] as const) {
+    for (const mutation of ["rename", "remap", "older-creation"] as const) {
       test(`does not skip a source note after a prefix ${mutation} sorts beyond the next-page cursor (${sort})`, () => {
         const queryClient = new QueryClient();
         const queryKey = ["memos", "notebook", "nb-inbox", "", "all", sort] as const;
         let source = Array.from({ length: 100 }, (_, index) => memo({
           id: `memo_${String(index).padStart(3, "0")}`,
           title: mutation === "rename" ? `Title ${String(index).padStart(3, "0")}` : "Same",
-          ...(mutation === "older-timestamp" ? { updatedAt: "2030-01-01T00:00:00.000Z" } : {}),
+          ...(mutation === "older-creation" ? { createdAt: "2030-01-01T00:00:00.000Z" } : {}),
         }));
         const first = desktopOrder(source, sort).slice(0, 50);
         const data = queryData([first], 100);
@@ -262,7 +264,7 @@ describe("desktop title list cache ordering (#750)", () => {
         const changed = mutation === "rename"
           ? { ...selected, title: sort === "title-asc" ? "\u9fa5 tail" : "A tail" }
           : mutation === "remap" ? { ...selected, id: "memo_000-a" }
-          : { ...selected, updatedAt: "2026-11-02T00:00:00.000Z", revision: 2 };
+          : { ...selected, createdAt: "2020-11-02T00:00:00.000Z", revision: 2 };
         source = source.map(item => item.id === selected.id ? changed : item);
         if (mutation === "remap") remapMemoIdsInLists(queryClient, new Map([[selected.id, changed.id]]));
         else updateMemoSummaryInLists(queryClient, changed);
@@ -291,7 +293,7 @@ describe("desktop title list cache ordering (#750)", () => {
         }
         const completed = queryClient.getQueryData<MemoListQueryData>(queryKey)!;
         const unique = [...new Map(completed.pages.flatMap(page => page.memos).map(item => [item.id, item])).values()];
-        expect(sortDesktopTitleMemoSummaries(unique, sort).map(item => item.id)).toEqual(expected.map(item => item.id));
+        expect(sortTitleMemoSummaries(unique, sort).map(item => item.id)).toEqual(expected.map(item => item.id));
         expect(completed.pages.at(-1)!.nextCursor).toBeNull();
         expect(loadedPages).toBe(2);
         expect(returnedRows).toBe(51);
