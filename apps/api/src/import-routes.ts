@@ -66,13 +66,13 @@ export const registerImportRoutes = (app: Hono<AppEnv>) => {
     const denied = requireScopes(context, "read:memos");
     if (denied) return denied;
     const { format, keys } = context.req.valid("json");
-    return context.json({ matches: await findImportOrigins(context.env.storage.db, getWorkspaceId(context), format, keys) });
+    return context.json({ matches: await findImportOrigins(context.env.storage.db, getWorkspaceId(context), format, keys, await resolveRequestNotebookAccess(context)) });
   });
   app.post("/api/v1/imports/origins", zValidator("json", originRecordSchema), async (context) => {
     const denied = requireScopes(context, "write:memos");
     if (denied) return denied;
     const { format, items } = context.req.valid("json");
-    await recordImportOrigins(context.env.storage.db, getWorkspaceId(context), format, items);
+    await recordImportOrigins(context.env.storage.db, getWorkspaceId(context), format, items, await resolveRequestNotebookAccess(context));
     return context.json({ ok: true });
   });
   app.post("/api/v1/imports/memos", zValidator("json", importSchema), async (context) => {

@@ -202,7 +202,12 @@ export const registerResourceRoutes = (
   app.post("/api/v1/resources/usage", zValidator("json", resourceUsageSchema), async (context) => {
     const denied = requireScopes(context, "read:resources");
     if (denied) return denied;
-    const usage = await findResourceUsage(context.env.storage.db, getWorkspaceId(context), context.req.valid("json").ids);
+    const usage = await findResourceUsage(
+      context.env.storage.db,
+      getWorkspaceId(context),
+      context.req.valid("json").ids,
+      await resolveRequestNotebookAccess(context),
+    );
     return context.json({ usage });
   });
 
@@ -325,6 +330,12 @@ export const registerResourceRoutes = (
     const denied = requireAnyScopes(context, ["write:memos"], ["write:resources"]);
     if (denied) return denied;
     try {
+      await assertUploadMemoAccess(
+        context,
+        context.req.param("id"),
+        await resolveRequestNotebookAccess(context),
+        "read a resource upload for this memo",
+      );
       const upload = await dependencies.getResourceUploadStatus(context, context.req.param("id"));
       context.header("Cache-Control", "no-store");
       return context.json({ upload });
