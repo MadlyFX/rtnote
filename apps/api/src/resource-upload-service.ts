@@ -416,17 +416,20 @@ const parseRestoredResourceMetadata = (upload: ResourceUploadRow): JsonBackupRes
 };
 
 /**
- * The parts are already assembled, so a failed commit cannot be repeated: drop
- * the object together with its session. Returns true if the commit went through
- * and only its answer was lost.
+ * The parts are already assembled, so a failed commit cannot be repeated. The
+ * session expires at once and cleanup removes it with its object later. The
+ * object stays until then, because a commit whose answer was lost can still
+ * arrive; it deletes the session, so cleanup never touches a saved file.
+ * Returns true if the commit went through and only its answer was lost.
  */
 const settleFailedCommit = async (context: AppContext, upload: ResourceUploadRow) => {
   const committed = await context.env.storage.db.prepare(
     "SELECT id FROM resources WHERE id = ? AND object_key = ?",
   ).bind(upload.resource_id, upload.object_key).first<{ id: string }>();
   if (committed) return true;
-  await deleteStoredObjects(context.env, [upload]).catch(() => undefined);
-  await deleteUploadStatement(context.env, upload.id).run().catch(() => undefined);
+  await context.env.storage.db.prepare(
+    "UPDATE resource_uploads SET expires_at = ? WHERE id = ?",
+  ).bind(isoNow(), upload.id).run().catch(() => undefined);
   return false;
 };
 

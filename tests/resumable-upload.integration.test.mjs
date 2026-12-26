@@ -115,16 +115,21 @@ test("two completions at once store the file once and keep it", async () => {
   expect(Buffer.compare(await t.download(resource), FILE)).toBe(0);
 });
 
-test("a commit the database refuses leaves neither an object nor a dead session", async () => {
+test("a commit the database refuses ends the session, and cleanup removes its object later", async () => {
   const t = await setup();
   const objects = await t.objects();
   t.db.exec("CREATE TRIGGER refuse BEFORE INSERT ON resources BEGIN SELECT RAISE(ABORT, 'refused'); END");
   await expect(t.upload()).rejects.toMatchObject({ status: 500 });
-  expect(count(t.db, "resource_uploads")).toBe(0);
-  expect(await t.objects()).toBe(objects);
-  t.db.exec("DROP TRIGGER refuse");
-  await t.upload();
+  // The object is kept for now: the commit could still arrive late.
   expect(await t.objects()).toBe(objects + 1);
+  const { id } = t.db.query("SELECT id FROM resource_uploads").get();
+  await expect(t.client.getResourceUploadStatus(id)).rejects.toMatchObject({ status: 410 });
+  t.db.exec("DROP TRIGGER refuse");
+  t.db.query("UPDATE resource_uploads SET expires_at = ?").run(new Date(Date.now() - 61 * 60 * 1000).toISOString());
+  const { resource } = await t.upload();
+  expect(count(t.db, "resource_uploads")).toBe(0);
+  expect(await t.objects()).toBe(objects + 1);
+  expect(Buffer.compare(await t.download(resource), FILE)).toBe(0);
 });
 
 test("expired sessions and deleted notes give their storage back", async () => {
