@@ -23,6 +23,10 @@ import type {
 export const DEFAULT_WORKSPACE_ID = "ws_default";
 export const LEGACY_INBOX_NOTEBOOK_ID = "nb_inbox";
 
+// The public demo is one shared workspace with English sample notes, so its
+// seeds never follow the language of whichever visitor signs in first.
+export const DEMO_SEED_LOCALE = "en-US";
+
 export const workspaceInboxId = (workspaceId: string) => `${workspaceId}_inbox`;
 
 export const isInboxNotebookId = (id: string, workspaceId: string) =>
@@ -95,7 +99,8 @@ export const createWorkspaceDefaultSeedStatements = (
 
 // Workspaces created before their user has signed in (a fresh installation's
 // default workspace, or a member added by the owner) wait for that user's
-// first sign-in, when the UI locale is known.
+// first sign-in, when the UI locale is known. An instance that runs without a
+// login has no sign-in, so its first API request takes that step instead.
 export const markWorkspaceSeedLocalizationPendingStatement = (
   db: DatabaseAdapter,
   workspaceId: string,
@@ -117,6 +122,7 @@ export const createWorkspaceSeedLocalizationStatements = async (
   workspaceId: string,
   locale: string | null | undefined,
   now = isoNow(),
+  options: { addMissingTemplates?: boolean } = {},
 ): Promise<PreparedStatementAdapter[]> => {
   const welcome = buildWelcomeMemoContent(locale);
   const welcomeContentHash = await sha256(welcome.contentMarkdown + welcome.contentJson);
@@ -150,10 +156,12 @@ export const createWorkspaceSeedLocalizationStatements = async (
   const welcomeContentWasLocalized = welcomeGuard([[welcomeContentHash, 1], [welcomeContentHash, 2]]);
 
   return [
-    ...createWorkspaceDefaultSeedStatements(db, workspaceId, now, locale, {
-      sql: SEED_LOCALIZATION_PENDING,
-      bindings: [workspaceId],
-    }),
+    ...(options.addMissingTemplates === false
+      ? []
+      : createWorkspaceDefaultSeedStatements(db, workspaceId, now, locale, {
+        sql: SEED_LOCALIZATION_PENDING,
+        bindings: [workspaceId],
+      })),
     // Templates that already exist (the default workspace's come from the
     // installation migrations) are replaced only while they still equal one
     // of the seeded translations.
@@ -232,16 +240,17 @@ export const createWorkspaceSeedLocalizationStatements = async (
   ];
 };
 
-const localizePendingWorkspaceSeeds = async (
+export const localizePendingWorkspaceSeeds = async (
   db: DatabaseAdapter,
   workspaceId: string,
   locale: string | null | undefined,
+  options: { addMissingTemplates?: boolean } = {},
 ): Promise<boolean> => {
   const pending = await db.prepare(
     `SELECT workspace_id FROM workspace_seed_localizations WHERE workspace_id = ?`,
   ).bind(workspaceId).first<{ workspace_id: string }>();
   if (!pending) return false;
-  await db.batch(await createWorkspaceSeedLocalizationStatements(db, workspaceId, locale));
+  await db.batch(await createWorkspaceSeedLocalizationStatements(db, workspaceId, locale, isoNow(), options));
   return true;
 };
 

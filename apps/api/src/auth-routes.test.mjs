@@ -272,10 +272,9 @@ describe("first sign-in seed localization", () => {
       .toEqual({ status: 200, inbox: seededInboxName("ja"), pending: 0 });
   });
 
-  test("keeps the demo's own seed in the visitor's language", async () => {
-    // The demo keeps the zh-CN names that the installation migrations seed.
-    expect(await signIn({ demo: true, body: { locale: "en-US" } }))
-      .toEqual({ status: 200, inbox: seededInboxName("zh-CN"), pending: 0 });
+  test("keeps the shared demo in English whatever the visitor's language is", async () => {
+    expect(await signIn({ demo: true, body: { locale: "ja" }, headers: { "Accept-Language": "zh-CN" } }))
+      .toEqual({ status: 200, inbox: seededInboxName("en-US"), pending: 0 });
   });
 });
 

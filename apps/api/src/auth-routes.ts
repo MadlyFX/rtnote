@@ -30,6 +30,7 @@ import type { InstanceAuthMode } from "./auth-state";
 import { registerTotpRoutes, type FinishLoginOptions } from "./auth-totp-routes";
 import { createLoginChallenge, getUserTotp, hashPasswordForUser, isTotpEnabled } from "./auth-totp";
 import { isoNow } from "./entity-utils";
+import { DEMO_SEED_LOCALE } from "./workspace-provisioning";
 import {
   apiError,
   authNotConfigured,
@@ -113,16 +114,15 @@ export const registerAuthRoutes = (
   dependencies: AuthRouteDependencies,
 ) => {
   const finishLogin = async (context: AppContext, user: UserRow, options: FinishLoginOptions) => {
-    if (dependencies.isDemoEnvironment(context.env)) {
-      // The demo keeps its own bilingual seed; a visitor's sign-in must not
-      // localize the shared notebooks into that visitor's language.
-      await context.env.storage.db.prepare(`DELETE FROM workspace_seed_localizations`).run();
-    }
     const workspace = await dependencies.ensureUserWorkspace(
       context.env.storage.db,
       user.id,
       user.username,
-      options.locale ?? context.req.header("accept-language"),
+      // A visitor's sign-in must not localize the shared demo into that
+      // visitor's language.
+      dependencies.isDemoEnvironment(context.env)
+        ? DEMO_SEED_LOCALE
+        : options.locale ?? context.req.header("accept-language"),
     );
     const session = await dependencies.createSession(
       context,
