@@ -90,9 +90,9 @@ describe("memo list search input", () => {
     expect(input.draftSearch).toBe("ni");
     expect(searches).toEqual([]);
 
-    await act(async () => input.handleSearchCompositionEnd("你"));
+    await act(async () => input.handleSearchCompositionEnd("か"));
     await settle();
-    expect(searches).toEqual([["inbox", "你"]]);
+    expect(searches).toEqual([["inbox", "か"]]);
   });
 
   test("leaving the input searches at once, even when the composition never ends", async () => {
