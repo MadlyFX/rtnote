@@ -56,7 +56,8 @@
     "./backup-markdown": "./src/backup-markdown.ts",
     "./note-import": "./src/note-import/index.ts",
     "./note-import/types": "./src/note-import/types.ts",
-    "./note-import/origins": "./src/note-import/origins.ts"
+    "./note-import/origins": "./src/note-import/origins.ts",
+    "./md5": "./src/md5.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {

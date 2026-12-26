@@ -865,7 +865,10 @@ export const es = {
       "discardingConflicts": "Usando versiones en la nube",
       "retry": "{{count}} elementos de sincronización requieren atención",
       "pending": "{{count}} pendientes",
-      "synced": "Sincronizado"
+      "synced": "Sincronizado",
+      "uploadingProgress": "Subiendo {{uploaded}} / {{total}} ({{percent}}%)",
+      "confirmingUpload": "Confirmando subida…",
+      "uploadConfirmed": "Subida confirmada: {{filename}}"
     },
     "syncDetails": {
       "title": "Detalles de sincronización",
@@ -892,6 +895,9 @@ export const es = {
       "reportContentPrompt": "Describe qué ha ocurrido, qué esperabas y cualquier paso que pueda ayudar a reproducir el problema de sincronización.",
       "reportDiagnosticsHeading": "Diagnósticos de sincronización capturados automáticamente",
       "reportDiagnosticsNotice": "RTNote generó y anonimizó estos diagnósticos localmente. Revísalos antes de enviarlos.",
+      "stagedTitle": "Adjuntos pendientes de subir",
+      "stagedProgress": "Subido {{uploaded}} / {{total}} ({{percent}}%), se reanudará en la próxima sincronización",
+      "stagedPending": "Esperando subida ({{total}})",
       "operations": {
         "memo_create": "Crear nota",
         "memo_update": "Actualizar nota",
@@ -2393,7 +2399,10 @@ export const es = {
       "imageCompressing": "Comprimiendo imagen",
       "imagePreparing": "Procesando imagen",
       "waitingToUpload": "Esperando para subir",
-      "fileUploading": "Subiendo archivo"
+      "fileUploading": "Subiendo archivo",
+      "uploadingProgress": "Subiendo {{percent}}% ({{uploaded}} / {{total}})",
+      "confirmingUpload": "Confirmando en el servidor…",
+      "uploadConfirmed": "Subida confirmada"
     },
     "notebookFallback": "Cuaderno",
     "saveAndBack": "Guardar y volver a la lista",

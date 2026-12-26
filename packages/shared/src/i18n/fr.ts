@@ -865,7 +865,10 @@ export const fr = {
       discardingConflicts: "Application des versions cloud...",
       retry: "{{count}} éléments de synchronisation requièrent votre attention",
       pending: "{{count}} en attente",
-      synced: "Synchronisé"
+      synced: "Synchronisé",
+      uploadingProgress: "Téléversement {{uploaded}} / {{total}} ({{percent}}%)",
+      confirmingUpload: "Confirmation du téléversement…",
+      uploadConfirmed: "Téléversement confirmé : {{filename}}"
     },
     syncDetails: {
       title: "Détails de la synchronisation",
@@ -892,6 +895,9 @@ export const fr = {
       reportContentPrompt: "Décrivez ce qui s'est passé, le comportement attendu et les étapes permettant de reproduire le problème de synchronisation.",
       reportDiagnosticsHeading: "Diagnostics de synchronisation capturés automatiquement",
       reportDiagnosticsNotice: "RTNote a généré et caviardé ces diagnostics localement. Vérifiez-les avant l'envoi.",
+      stagedTitle: "Pièces jointes en attente de téléversement",
+      stagedProgress: "Téléversé {{uploaded}} / {{total}} ({{percent}}%), reprendra à la prochaine synchronisation",
+      stagedPending: "En attente de téléversement ({{total}})",
       operations: {
         memo_create: "Créer une note",
         memo_update: "Mettre à jour la note",
@@ -2393,7 +2399,10 @@ export const fr = {
       imageCompressing: "Compression de l'image",
       imagePreparing: "Traitement de l'image",
       waitingToUpload: "En attente de téléversement",
-      fileUploading: "Téléversement du fichier en cours"
+      fileUploading: "Téléversement du fichier en cours",
+      uploadingProgress: "Téléversement {{percent}}% ({{uploaded}} / {{total}})",
+      confirmingUpload: "Confirmation sur le serveur…",
+      uploadConfirmed: "Téléversement confirmé"
     },
     notebookFallback: "Carnet",
     saveAndBack: "Enregistrer et revenir à la liste",

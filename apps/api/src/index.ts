@@ -85,6 +85,8 @@ import { registerResourceRoutes } from "./resource-routes";
 import {
   abortResourceUpload,
   completeResourceUpload,
+  discardAllResourceUploads,
+  getResourceUploadStatus,
   initiateResourceRestoreUpload,
   initiateResourceUpload,
   uploadResourcePart,
@@ -462,6 +464,7 @@ registerResourceRoutes(app, {
   getMemoDetail: (...args) => getMemoDetail(...args),
   getResourceRow: (...args) => getResourceRow(...args),
   initiateResourceUpload: (...args) => initiateResourceUpload(...args),
+  getResourceUploadStatus: (...args) => getResourceUploadStatus(...args),
   uploadResourcePart: (...args) => uploadResourcePart(...args),
   completeResourceUpload: (...args) => completeResourceUpload(...args),
   abortResourceUpload: (...args) => abortResourceUpload(...args),
@@ -1011,6 +1014,7 @@ const resetDemoData = async (
     );
     const resourceRows = await db.prepare(`SELECT object_key, storage_config_id FROM resources`).all<{ object_key: string; storage_config_id: string }>();
     await deleteStoredObjects(env, resourceRows.results);
+    await discardAllResourceUploads(env);
 
     const resetStatements: D1PreparedStatement[] = [
       db.prepare(`DELETE FROM mobile_sync_changes`),

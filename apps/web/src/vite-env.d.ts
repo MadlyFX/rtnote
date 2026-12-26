@@ -46,6 +46,13 @@ interface DesktopNoteWindowSyncUpdate {
   memo: import("@rtnote/shared").MemoDetail | null;
 }
 
+interface RTNoteStagedUploadSession {
+  uploadId: string;
+  resourceId: string;
+  uploadedBytes: number;
+  byteSize: number;
+}
+
 interface RTNoteDesktopBridge {
   backup<A extends keyof import("@rtnote/shared").DesktopBackupActions>(action: A, input?: import("@rtnote/shared").DesktopBackupActions[A]["input"]): Promise<import("@rtnote/shared").DesktopBackupActions[A]["output"]>;
   onBackupStatus(callback: (status: import("@rtnote/shared").DesktopBackupStatus | null) => void): () => void;
@@ -132,9 +139,21 @@ interface RTNoteDesktopBridge {
   appendStagedResource(id: string, bytes: ArrayBuffer): Promise<{ receivedBytes: number }>;
   completeStagedResource(id: string): Promise<{ id: string }>;
   abortStagedResource(id: string): Promise<void>;
-  listStagedResources(): Promise<Array<{ id: string; memoId: string; name: string; type: string; size: number }>>;
+  listStagedResources(): Promise<Array<{
+    id: string;
+    memoId: string;
+    name: string;
+    type: string;
+    size: number;
+    /** An upload that stopped halfway and continues with the next sync. */
+    uploadSession?: RTNoteStagedUploadSession | null;
+  }>>;
   listStagedResourceAliases?(memoId?: string): Promise<Array<{ id: string; memoId: string; resourceId: string }>>;
   recordStagedResourceAlias?(id: string, uploadedUrl: string): Promise<{ id: string; resourceId: string }>;
+  recordStagedResourceUploadSession?(
+    id: string,
+    uploadSession: RTNoteStagedUploadSession | null,
+  ): Promise<{ id: string; uploadSession: RTNoteStagedUploadSession | null }>;
   remapStagedResourceMemoIds?(mappings: Array<[string, string]>): Promise<{ updated: number }>;
   readStagedResource(id: string): Promise<{ name: string; type: string; bytes: Uint8Array }>;
   readStagedResourcePart(id: string, start: number, length: number): Promise<ArrayBuffer>;

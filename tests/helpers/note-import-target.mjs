@@ -32,5 +32,5 @@ export const startImportTarget = async () => {
   const client = createRTNoteClient({ baseUrl: server.url.toString(), fetch: (url, init) => intercept?.(url, init) ?? fetch(url, init) });
   await client.getSession();
   await client.getImportCapabilities();
-  return { client, db, env, intercept: (fn) => { intercept = fn; } };
+  return { client, db, env, baseUrl: server.url, intercept: (fn) => { intercept = fn; } };
 };

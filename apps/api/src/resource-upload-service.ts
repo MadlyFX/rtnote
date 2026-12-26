@@ -5,10 +5,10 @@ import {
   type Resource,
 } from "@rtnote/shared";
 import { auditStatement } from "./audit";
-import type { AppContext, AuditActor } from "./api-context";
+import type { AppContext, AuditActor, Bindings } from "./api-context";
 import { AppError } from "./app-error";
 import { createId, isoNow } from "./entity-utils";
-import { resolveObjectStorage } from "./object-storage";
+import { deleteStoredObjects, resolveObjectStorage } from "./object-storage";
 import {
   SUPPORTED_IMAGE_MIME_TYPES,
   assertDemoUploadSize,
@@ -22,11 +22,17 @@ import {
   validateAttachmentUpload,
   validateImageUpload,
 } from "./resource-service";
-import { getWorkspaceId } from "./request-auth";
+import { getAuditActor, getWorkspaceId } from "./request-auth";
 import type { BlobUploadedPart } from "./storage-contract";
 
-export const RESOURCE_UPLOAD_PART_BYTES = 8 * 1024 * 1024;
+/** S3 and R2 accept no smaller part, except for the last one. */
+export const RESOURCE_UPLOAD_PART_BYTES = 5 * 1024 * 1024;
 export const RESOURCE_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+/** Longer than any request, so cleanup never removes an object that is still being completed. */
+const RESOURCE_UPLOAD_CLEANUP_GRACE_MS = 60 * 60 * 1000;
+/** After this a completion counts as interrupted and may be tried again. */
+const RESOURCE_UPLOAD_COMPLETION_LEASE_MS = 10 * 60 * 1000;
+const CONTENT_MD5_PATTERN = /^[a-f0-9]{32}$/;
 
 export type ResourceUploadRow = {
   id: string;
@@ -44,6 +50,9 @@ export type ResourceUploadRow = {
   part_size: number;
   part_count: number;
   restore_metadata_json: string | null;
+  created_by_type: string | null;
+  created_by_id: string | null;
+  completing_at: string | null;
   created_at: string;
   updated_at: string;
   expires_at: string;
@@ -72,19 +81,23 @@ const uploadHttpMetadata = (mimeType: string) => ({
   },
 });
 
-const cleanupExpiredResourceUploads = async (context: AppContext) => {
-  const expired = await context.env.storage.db.prepare(
-    `SELECT id, workspace_id, memo_id, resource_id, storage_config_id, bucket_name, object_key,
-            provider_upload_id, kind, mime_type, filename, byte_size, part_size, part_count, restore_metadata_json,
-            created_at, updated_at, expires_at
-     FROM resource_uploads
-     WHERE workspace_id = ? AND expires_at <= ?
-     ORDER BY expires_at ASC LIMIT 10`,
-  ).bind(getWorkspaceId(context), isoNow()).all<ResourceUploadRow>();
+const isCompleting = (upload: ResourceUploadRow) => upload.completing_at !== null
+  && Date.parse(upload.completing_at) > Date.now() - RESOURCE_UPLOAD_COMPLETION_LEASE_MS;
 
-  for (const upload of expired.results) {
+const uploadCompleting = () =>
+  new AppError("upload_completing", "Resource upload is already being completed.", 409);
+
+const deleteUploadStatement = (env: Bindings, uploadId: string) =>
+  env.storage.db.prepare("DELETE FROM resource_uploads WHERE id = ?").bind(uploadId);
+
+type StoredUpload = Pick<ResourceUploadRow, "id" | "storage_config_id" | "object_key" | "provider_upload_id">;
+const STORED_UPLOAD_COLUMNS = "id, storage_config_id, object_key, provider_upload_id";
+
+/** Removes sessions nobody can finish any more, with everything they stored. */
+const discardUploads = async (env: Bindings, uploads: StoredUpload[]) => {
+  for (const upload of uploads) {
     try {
-      const destination = await resolveObjectStorage(context.env, upload.storage_config_id);
+      const destination = await resolveObjectStorage(env, upload.storage_config_id);
       await destination.store
         .resumeMultipartUpload(upload.object_key, upload.provider_upload_id)
         .abort();
@@ -92,25 +105,91 @@ const cleanupExpiredResourceUploads = async (context: AppContext) => {
       // Provider multipart uploads have their own expiry lifecycle. Remove the
       // inaccessible application session even if the provider already did so.
     }
-    await context.env.storage.db.prepare("DELETE FROM resource_uploads WHERE id = ?").bind(upload.id).run();
+    // A completion that stopped between storage and database leaves an object
+    // without a resource. Committing a resource deletes its session, so an
+    // object that still has one belongs to nobody.
+    await deleteStoredObjects(env, [upload]).catch(() => undefined);
+    await deleteUploadStatement(env, upload.id).run();
   }
 };
 
-export const getResourceUpload = (
+const cleanupExpiredResourceUploads = async (env: Bindings) => {
+  const expired = await env.storage.db.prepare(
+    `SELECT ${STORED_UPLOAD_COLUMNS} FROM resource_uploads
+     WHERE expires_at <= ? ORDER BY expires_at ASC LIMIT 10`,
+  ).bind(new Date(Date.now() - RESOURCE_UPLOAD_CLEANUP_GRACE_MS).toISOString()).all<StoredUpload>();
+  await discardUploads(env, expired.results);
+};
+
+/** Deleting a note also deletes its upload sessions, which hold the only reference to stored parts. */
+export const discardMemoResourceUploads = async (env: Bindings, workspaceId: string, memoIds: string[]) => {
+  const uploads = await env.storage.db.prepare(
+    `SELECT ${STORED_UPLOAD_COLUMNS} FROM resource_uploads
+     WHERE workspace_id = ? AND memo_id IN (SELECT value FROM json_each(?))`,
+  ).bind(workspaceId, JSON.stringify(memoIds)).all<StoredUpload>();
+  await discardUploads(env, uploads.results);
+};
+
+export const discardTrashedMemoResourceUploads = async (env: Bindings, workspaceId: string) => {
+  const uploads = await env.storage.db.prepare(
+    `SELECT ${STORED_UPLOAD_COLUMNS} FROM resource_uploads
+     WHERE workspace_id = ? AND memo_id IN (SELECT id FROM memos WHERE workspace_id = ? AND is_deleted = 1)`,
+  ).bind(workspaceId, workspaceId).all<StoredUpload>();
+  await discardUploads(env, uploads.results);
+};
+
+export const discardAllResourceUploads = async (env: Bindings) => {
+  const uploads = await env.storage.db.prepare(
+    `SELECT ${STORED_UPLOAD_COLUMNS} FROM resource_uploads`,
+  ).all<StoredUpload>();
+  await discardUploads(env, uploads.results);
+};
+
+/** An upload belongs to the user or API token that started it; others get "not found". */
+const getResourceUpload = async (context: AppContext, uploadId: string) => {
+  const upload = await context.env.storage.db.prepare(
+    `SELECT id, workspace_id, memo_id, resource_id, storage_config_id, bucket_name, object_key,
+            provider_upload_id, kind, mime_type, filename, byte_size, part_size, part_count, restore_metadata_json,
+            created_by_type, created_by_id, completing_at, created_at, updated_at, expires_at
+     FROM resource_uploads WHERE id = ? AND workspace_id = ?`,
+  ).bind(uploadId, getWorkspaceId(context)).first<ResourceUploadRow>();
+  // A session from an older server has no owner and stays usable until it expires.
+  if (!upload || upload.created_by_type === null) return upload;
+  const actor = getAuditActor(context);
+  return upload.created_by_type === actor.actorType && upload.created_by_id === actor.actorId ? upload : null;
+};
+
+export const getResourceUploadStatus = async (
   context: AppContext,
   uploadId: string,
-) => context.env.storage.db.prepare(
-  `SELECT id, workspace_id, memo_id, resource_id, storage_config_id, bucket_name, object_key,
-          provider_upload_id, kind, mime_type, filename, byte_size, part_size, part_count, restore_metadata_json,
-          created_at, updated_at, expires_at
-   FROM resource_uploads WHERE id = ? AND workspace_id = ?`,
-).bind(uploadId, getWorkspaceId(context)).first<ResourceUploadRow>();
+) => {
+  const upload = assertActiveUpload(await getResourceUpload(context, uploadId));
+  // Without an owner nobody can prove that the session is theirs to resume.
+  if (upload.created_by_type === null || upload.restore_metadata_json !== null) throw uploadNotFound();
+  const rows = await context.env.storage.db.prepare(
+    `SELECT part_number, byte_size, content_md5 FROM resource_upload_parts
+     WHERE upload_id = ? ORDER BY part_number ASC`,
+  ).bind(upload.id).all<Pick<ResourceUploadPartRow, "part_number" | "byte_size"> & { content_md5: string | null }>();
+
+  const uploadedBytes = rows.results.reduce((sum, part) => sum + part.byte_size, 0);
+  return {
+    id: upload.id,
+    resourceId: upload.resource_id,
+    memoId: upload.memo_id,
+    partSize: upload.part_size,
+    partCount: upload.part_count,
+    byteSize: upload.byte_size,
+    expiresAt: upload.expires_at,
+    uploadedParts: rows.results.map((part) => ({ partNumber: part.part_number, contentMd5: part.content_md5 })),
+    uploadedBytes,
+  };
+};
 
 export const initiateResourceUpload = async (
   context: AppContext,
   input: { memoId: string; filename: string; mimeType: string; byteSize: number },
 ) => {
-  await cleanupExpiredResourceUploads(context);
+  await cleanupExpiredResourceUploads(context.env);
   input = { ...input, mimeType: resolveResourceUploadMimeType(input.filename, input.mimeType) };
   const kind = SUPPORTED_IMAGE_MIME_TYPES.has(input.mimeType) ? "image" : "attachment";
   if (kind === "image") validateImageUpload(input.mimeType, input.byteSize, context.env);
@@ -127,6 +206,7 @@ export const initiateResourceUpload = async (
     objectKey,
     uploadHttpMetadata(input.mimeType),
   );
+  const actor = getAuditActor(context);
   const now = isoNow();
   const expiresAt = new Date(Date.now() + RESOURCE_UPLOAD_TTL_MS).toISOString();
   const partCount = Math.ceil(input.byteSize / RESOURCE_UPLOAD_PART_BYTES);
@@ -136,8 +216,8 @@ export const initiateResourceUpload = async (
       `INSERT INTO resource_uploads (
         id, workspace_id, memo_id, resource_id, storage_config_id, bucket_name, object_key,
         provider_upload_id, kind, mime_type, filename, byte_size, part_size, part_count, restore_metadata_json,
-        created_at, updated_at, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        created_by_type, created_by_id, created_at, updated_at, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       uploadId,
       workspaceId,
@@ -154,6 +234,8 @@ export const initiateResourceUpload = async (
       RESOURCE_UPLOAD_PART_BYTES,
       partCount,
       null,
+      actor.actorType,
+      actor.actorId,
       now,
       now,
       expiresAt,
@@ -170,6 +252,8 @@ export const initiateResourceUpload = async (
     partCount,
     byteSize: input.byteSize,
     expiresAt,
+    /** Tells the client that this server can report the session's progress later. */
+    resumable: true,
   };
 };
 
@@ -177,7 +261,7 @@ export const initiateResourceRestoreUpload = async (
   context: AppContext,
   input: unknown,
 ) => {
-  await cleanupExpiredResourceUploads(context);
+  await cleanupExpiredResourceUploads(context.env);
   const parsed = JsonBackupResourceMetadataSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("invalid_restore_resource", "Restore resource metadata is invalid.", 400);
@@ -218,6 +302,7 @@ export const initiateResourceRestoreUpload = async (
     objectKey,
     uploadHttpMetadata(mimeType),
   );
+  const actor = getAuditActor(context);
   const now = isoNow();
   const expiresAt = new Date(Date.now() + RESOURCE_UPLOAD_TTL_MS).toISOString();
   const partCount = Math.ceil(metadata.byteSize / RESOURCE_UPLOAD_PART_BYTES);
@@ -227,8 +312,8 @@ export const initiateResourceRestoreUpload = async (
       `INSERT INTO resource_uploads (
         id, workspace_id, memo_id, resource_id, storage_config_id, bucket_name, object_key,
         provider_upload_id, kind, mime_type, filename, byte_size, part_size, part_count, restore_metadata_json,
-        created_at, updated_at, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        created_by_type, created_by_id, created_at, updated_at, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       uploadId,
       workspaceId,
@@ -245,6 +330,8 @@ export const initiateResourceRestoreUpload = async (
       RESOURCE_UPLOAD_PART_BYTES,
       partCount,
       JSON.stringify(metadata),
+      actor.actorType,
+      actor.actorId,
       now,
       now,
       expiresAt,
@@ -270,7 +357,11 @@ export const uploadResourcePart = async (
   partNumber: number,
   body: ReadableStream<Uint8Array>,
   byteSize: number,
+  contentMd5?: string,
 ) => {
+  if (contentMd5 !== undefined && !CONTENT_MD5_PATTERN.test(contentMd5)) {
+    throw new AppError("invalid_upload_part", "Resource upload part digest is invalid.", 400);
+  }
   const upload = assertActiveUpload(await getResourceUpload(context, uploadId));
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > upload.part_count) {
     throw new AppError("invalid_upload_part", "Resource upload part number is invalid.", 400);
@@ -286,17 +377,19 @@ export const uploadResourcePart = async (
     );
   }
 
+  if (isCompleting(upload)) throw uploadCompleting();
   const destination = await resolveObjectStorage(context.env, upload.storage_config_id);
   const multipart = destination.store.resumeMultipartUpload(upload.object_key, upload.provider_upload_id);
   const part = await multipart.uploadPart(partNumber, body);
   const now = isoNow();
   await context.env.storage.db.batch([
     context.env.storage.db.prepare(
-      `INSERT INTO resource_upload_parts (upload_id, part_number, etag, byte_size, created_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO resource_upload_parts (upload_id, part_number, etag, byte_size, content_md5, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(upload_id, part_number) DO UPDATE SET
-         etag = excluded.etag, byte_size = excluded.byte_size, created_at = excluded.created_at`,
-    ).bind(upload.id, part.partNumber, part.etag, byteSize, now),
+         etag = excluded.etag, byte_size = excluded.byte_size,
+         content_md5 = excluded.content_md5, created_at = excluded.created_at`,
+    ).bind(upload.id, part.partNumber, part.etag, byteSize, contentMd5 ?? null, now),
     context.env.storage.db.prepare(
       "UPDATE resource_uploads SET updated_at = ? WHERE id = ?",
     ).bind(now, upload.id),
@@ -320,6 +413,21 @@ const parseRestoredResourceMetadata = (upload: ResourceUploadRow): JsonBackupRes
     metadata.kind, metadata.mimeType ?? upload.mime_type, upload.byte_size,
   );
   return metadata;
+};
+
+/**
+ * The parts are already assembled, so a failed commit cannot be repeated: drop
+ * the object together with its session. Returns true if the commit went through
+ * and only its answer was lost.
+ */
+const settleFailedCommit = async (context: AppContext, upload: ResourceUploadRow) => {
+  const committed = await context.env.storage.db.prepare(
+    "SELECT id FROM resources WHERE id = ? AND object_key = ?",
+  ).bind(upload.resource_id, upload.object_key).first<{ id: string }>();
+  if (committed) return true;
+  await deleteStoredObjects(context.env, [upload]).catch(() => undefined);
+  await deleteUploadStatement(context.env, upload.id).run().catch(() => undefined);
+  return false;
 };
 
 const completeRestoredResourceUpload = async (
@@ -394,12 +502,10 @@ const completeRestoredResourceUpload = async (
         metadata.id,
         { memoId: metadata.memoId, byteSize: upload.byte_size, multipart: true },
       ),
-      context.env.storage.db.prepare("DELETE FROM resource_uploads WHERE id = ?").bind(upload.id),
+      deleteUploadStatement(context.env, upload.id),
     ]);
   } catch (error) {
-    const destination = await resolveObjectStorage(context.env, upload.storage_config_id);
-    await destination.store.delete(upload.object_key).catch(() => undefined);
-    throw error;
+    if (!(await settleFailedCommit(context, upload))) throw error;
   }
 
   if (previous?.object_key && previous.object_key !== upload.object_key) {
@@ -446,7 +552,22 @@ export const completeResourceUpload = async (
   const restoredMetadata = upload.restore_metadata_json ? parseRestoredResourceMetadata(upload) : null;
   const destination = await resolveObjectStorage(context.env, upload.storage_config_id);
   const multipart = destination.store.resumeMultipartUpload(upload.object_key, upload.provider_upload_id);
-  await multipart.complete(parts);
+  // A resumed client may ask again while its first request is still running. Two
+  // completions would write the same object at once, so only one may proceed.
+  const claimedAt = isoNow();
+  const claim = await context.env.storage.db.prepare(
+    `UPDATE resource_uploads SET completing_at = ?
+     WHERE id = ? AND (completing_at IS NULL OR completing_at <= ?)`,
+  ).bind(claimedAt, upload.id, new Date(Date.now() - RESOURCE_UPLOAD_COMPLETION_LEASE_MS).toISOString()).run();
+  if (Number(claim.meta.changes) !== 1) throw uploadCompleting();
+  try {
+    await multipart.complete(parts);
+  } catch (error) {
+    await context.env.storage.db.prepare(
+      "UPDATE resource_uploads SET completing_at = NULL WHERE id = ? AND completing_at = ?",
+    ).bind(upload.id, claimedAt).run().catch(() => undefined);
+    throw error;
+  }
 
   if (restoredMetadata) {
     return completeRestoredResourceUpload(context, upload, actor, restoredMetadata);
@@ -495,11 +616,10 @@ export const completeResourceUpload = async (
         upload.resource_id,
         { memoId: upload.memo_id, mimeType: upload.mime_type, byteSize: upload.byte_size, multipart: true },
       ),
-      context.env.storage.db.prepare("DELETE FROM resource_uploads WHERE id = ?").bind(upload.id),
+      deleteUploadStatement(context.env, upload.id),
     ]);
   } catch (error) {
-    await destination.store.delete(upload.object_key).catch(() => undefined);
-    throw error;
+    if (!(await settleFailedCommit(context, upload))) throw error;
   }
 
   const resource = await getResourceRow(context.env.storage.db, upload.workspace_id, upload.resource_id);
@@ -509,10 +629,12 @@ export const completeResourceUpload = async (
 
 export const abortResourceUpload = async (context: AppContext, uploadId: string) => {
   const upload = await getResourceUpload(context, uploadId);
-  if (!upload) return;
+  // A client that gave up waiting for its completion aborts it. Let the running
+  // completion decide instead of deleting the object from under it.
+  if (!upload || isCompleting(upload)) return;
   const destination = await resolveObjectStorage(context.env, upload.storage_config_id);
   await destination.store
     .resumeMultipartUpload(upload.object_key, upload.provider_upload_id)
     .abort();
-  await context.env.storage.db.prepare("DELETE FROM resource_uploads WHERE id = ?").bind(upload.id).run();
+  await deleteUploadStatement(context.env, upload.id).run();
 };

@@ -21,7 +21,10 @@ import {
   type ResourceStatsRow,
 } from "./resource-service";
 import { findResourceUsage, RESOURCE_USAGE_MAX_IDS } from "./resource-usage-service";
-import type { initiateResourceUpload as initiateResourceUploadService } from "./resource-upload-service";
+import type {
+  getResourceUploadStatus as getResourceUploadStatusService,
+  initiateResourceUpload as initiateResourceUploadService,
+} from "./resource-upload-service";
 import { getAuditActor, getWorkspaceId, requireAnyScopes, requireScopes } from "./request-auth";
 import type { DatabaseAdapter } from "./storage-contract";
 
@@ -54,12 +57,14 @@ type ResourceRouteDependencies = {
     includeDeleted?: boolean,
   ) => Promise<ResourceRow | null>;
   initiateResourceUpload: typeof initiateResourceUploadService;
+  getResourceUploadStatus: typeof getResourceUploadStatusService;
   uploadResourcePart: (
     context: AppContext,
     uploadId: string,
     partNumber: number,
     body: ReadableStream<Uint8Array>,
     byteSize: number,
+    contentMd5?: string,
   ) => Promise<{ partNumber: number; byteSize: number }>;
   completeResourceUpload: (
     context: AppContext,
@@ -230,6 +235,18 @@ export const registerResourceRoutes = (
     }
   });
 
+  app.get("/api/v1/resource-uploads/:id", async (context) => {
+    const denied = requireAnyScopes(context, ["write:memos"], ["write:resources"]);
+    if (denied) return denied;
+    try {
+      const upload = await dependencies.getResourceUploadStatus(context, context.req.param("id"));
+      context.header("Cache-Control", "no-store");
+      return context.json({ upload });
+    } catch (error) {
+      return appErrorResponse(context, error);
+    }
+  });
+
   app.put("/api/v1/resource-uploads/:id/parts/:partNumber", async (context) => {
     const denied = requireAnyScopes(context, ["write:memos"], ["write:resources"]);
     if (denied) return denied;
@@ -251,6 +268,7 @@ export const registerResourceRoutes = (
         Number(context.req.param("partNumber")),
         body,
         byteSize,
+        context.req.query("md5"),
       );
       return context.json({ part });
     } catch (error) {
