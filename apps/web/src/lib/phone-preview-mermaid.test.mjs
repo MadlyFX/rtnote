@@ -1,11 +1,33 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
+import { embedMermaidForPreview } from "./phone-preview-mermaid.ts";
+
+const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+afterEach(() => {
+  if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+  else delete globalThis.document;
+});
+
+const block = (current, name) => `<div class="rtnote-mermaid-code-block"><div class="rtnote-mermaid-preview" data-current="${current}">
+  ${name ? `<div class="rtnote-mermaid-svg"><svg><text>${name}</text></svg></div>` : ""}</div></div>`;
 
 describe("phone preview mermaid", () => {
-  test("replaces mermaid source blocks with rendered diagrams", () => {
-    const source = readFileSync(new URL("./phone-preview-mermaid.ts", import.meta.url), "utf8");
-    expect(source).toContain("pre > code.language-mermaid");
-    expect(source).toContain("rtnote-phone-mermaid");
-    expect(source).toContain(".rtnote-mermaid-code-block .rtnote-mermaid-svg svg");
+  test("copies each drawing to its own block when earlier diagrams are not drawn yet", async () => {
+    const { document } = parseHTML(`<html><body>
+      <div id="editor">${block(false)}${block(false, "outdated")}${block(true, "third")}</div>
+      <div id="preview">${["not a diagram", "not a diagram either", "graph TD"].map((source) =>
+        `<pre><code class="language-mermaid">${source}</code></pre>`).join("")}</div>
+    </body></html>`);
+    globalThis.document = document;
+    const preview = document.getElementById("preview");
+
+    await embedMermaidForPreview(preview, { view: { dom: document.getElementById("editor") } });
+
+    const [first, second, third] = preview.children;
+    expect(third.className).toBe("rtnote-phone-mermaid");
+    expect(third.textContent).toBe("third");
+    // Undrawn and outdated diagrams are rendered again; these sources are invalid.
+    expect(first.textContent).toBe("not a diagram");
+    expect(second.textContent).toBe("not a diagram either");
   });
 });

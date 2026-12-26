@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { markdownToDoc } from "./content.ts";
+import { createRTNoteMarkdownManager, markdownToDoc } from "./content.ts";
+import { createRTNoteMarkdownMathematics } from "./mathematics-markdown.ts";
 import { openBlockSource, splitMarkdownParseChunks } from "./markdown-block-start.ts";
 
+const manager = createRTNoteMarkdownManager({ mathematics: createRTNoteMarkdownMathematics() });
 const paragraph = "A paragraph with a `code span`, a [link](https://example.com/a), $x_1$ and a price of $12.50, "
   + "plus notes on the arr[0] and arr[1] array syntax.";
 
@@ -34,6 +36,57 @@ describe("open block marker scan", () => {
     expect(splitMarkdownParseChunks("<details>\n<summary>T</summary>\n\nbody\n\n</details>", 1)).toEqual([
       "<details>\n<summary>T</summary>\n\nbody\n\n</details>",
     ]);
+    expect(splitMarkdownParseChunks("- item\n\n### Heading\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n### Next", 1)).toEqual([
+      "- item",
+      "\n### Heading\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+      "\n### Next",
+    ]);
+    expect(splitMarkdownParseChunks("- item\n\n| A | B |\n| --- | --- |\n| 1 | 2 |", 1)).toEqual([
+      "- item",
+      "\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+    ]);
+  });
+
+  test("splits multi-table dictionary markdown cleanly without changing parsed AST", () => {
+    const sections = Array.from({ length: 120 }, (_, i) => [
+      `#### table_${i}`,
+      "- primary: `id`",
+      "",
+      "| col | type | note |",
+      "| --- | --- | --- |",
+      "| id | bigint | primary key |",
+      "| name | varchar | display name |",
+    ].join("\n"));
+    const markdown = sections.join("\n\n");
+    const chunks = splitMarkdownParseChunks(markdown);
+    expect(chunks.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeLessThan(6000);
+    const started = performance.now();
+    const doc = markdownToDoc(markdown);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(doc.content.filter((node) => node.type === "table")).toHaveLength(120);
+    expect(doc.content.filter((node) => node.type === "heading")).toHaveLength(120);
+  });
+
+  test("splitting never changes the parsed note", () => {
+    const table = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+    const blocks = [
+      "Text.", "# Heading", "- item", "1. one\n2. two", "- [ ] task", "- a\n\n  | A |\n  | --- |\n  | 1 |",
+      "> quote", "    code", "```js\nx\n\n# y\n```", table,
+      "<details>\n<summary>T</summary>\n\n# b\n\n</details>",
+      '<table data-type="rtnote-table"><tbody><tr><td>\n\n# in\n\n</td></tr></tbody></table>',
+    ];
+    for (const first of blocks) {
+      for (const second of blocks) {
+        for (const gap of ["\n\n", "\n\n\n\n"]) {
+          // Short input is parsed whole, so parsing each piece is the comparison.
+          const markdown = `${first}${gap}${second}`;
+          const pieces = splitMarkdownParseChunks(markdown, 1);
+          expect(pieces.flatMap((piece) => manager.parse(piece).content)).toEqual(manager.parse(markdown).content);
+        }
+      }
+    }
+    expect(splitMarkdownParseChunks("[id]: https://example.com\n\n# Next", 1)).toHaveLength(1);
   });
 
   test("keeps empty paragraphs when a long note is parsed in pieces", () => {
