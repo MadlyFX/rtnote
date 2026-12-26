@@ -134,7 +134,10 @@ import {
 import { ensureWorkspaceExampleSeed } from "./workspace-example-seed";
 import {
   DEFAULT_WORKSPACE_ID,
+  DEMO_SEED_LOCALE,
+  createWorkspaceDefaultSeedStatements,
   ensureUserWorkspace,
+  localizePendingWorkspaceSeeds,
 } from "./workspace-provisioning";
 import {
   createAttachmentResource,
@@ -311,6 +314,17 @@ app.use("/api/v1/*", async (c, next) => {
       scopes: [],
       workspaceId: DEFAULT_WORKSPACE_ID,
       role: "owner",
+    });
+    // Nobody signs in here, so the first request localizes the seeded names.
+    // The instance may have been in use for a while: templates its owner
+    // deleted must not come back.
+    await localizePendingWorkspaceSeeds(
+      c.env.storage.db,
+      DEFAULT_WORKSPACE_ID,
+      isDemoMode(c.env) ? DEMO_SEED_LOCALE : c.req.header("accept-language"),
+      { addMissingTemplates: false },
+    ).catch((error) => {
+      console.error("RTNote seed localization failed", error);
     });
     await ensureWorkspaceExampleSeed(c.env, DEFAULT_WORKSPACE_ID).catch((error) => {
       console.error("RTNote example seed failed", error);
@@ -975,6 +989,8 @@ const resetDemoData = async (
       db.prepare(`DELETE FROM memos`),
       db.prepare(`UPDATE notebooks SET parent_id = NULL`),
       db.prepare(`DELETE FROM notebooks`),
+      db.prepare(`DELETE FROM memo_templates WHERE workspace_id = ?`).bind(DEFAULT_WORKSPACE_ID),
+      ...createWorkspaceDefaultSeedStatements(db, DEFAULT_WORKSPACE_ID, now, DEMO_SEED_LOCALE),
       db.prepare(`DELETE FROM api_tokens`),
       db.prepare(`DELETE FROM audit_events`),
     ];
