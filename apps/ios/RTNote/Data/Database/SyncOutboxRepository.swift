@@ -249,26 +249,28 @@ final class SyncOutboxRepository: @unchecked Sendable {
         }
     }
 
-    func promoteCreateToUpdate(scope: String, createId: String, expectedVersion: Int, memo: MemoDetail) throws -> Bool {
+    /// Returns the note to mirror under the server id, or nil when the create was cancelled.
+    func promoteCreateToUpdate(scope: String, createId: String, expectedVersion: Int, memo: MemoDetail) throws -> MemoDetail? {
         // If create row still exists at same version, remove it (caller remaps id).
-        // If version advanced (user edited during sync), convert remaining create payload to update.
+        // If version advanced (user edited during sync), convert remaining create payload to update
+        // and keep that newer content on the server's id and revision.
         try dbQueue.write { db in
             guard let row = try Row.fetchOne(
                 db,
                 sql: "SELECT * FROM mobile_sync_outbox WHERE scope = ? AND id = ?",
                 arguments: [scope, createId]
-            ) else { return false }
+            ) else { return nil }
 
             let version: Int = row["version"]
             if version == expectedVersion {
                 try db.execute(sql: "DELETE FROM mobile_sync_outbox WHERE scope = ? AND id = ?", arguments: [scope, createId])
-                return true
+                return memo
             }
             // Rebase: convert create → update with new revision base
             guard let createPayload = try? RTNoteJSON.decoder.decode(
                 MemoCreatePayload.self,
                 from: Data((row["payload_json"] as String).utf8)
-            ) else { return false }
+            ) else { return nil }
             let update = MemoUpdatePayload(
                 memoId: memo.id,
                 expectedRevision: memo.revision,
@@ -292,19 +294,36 @@ final class SyncOutboxRepository: @unchecked Sendable {
                 """,
                 arguments: [scope, updateId, memo.id, json, now, now]
             )
-            return true
+            return Self.applying(update, updatedAt: row["updated_at"], to: memo)
         }
     }
 
-    func rebaseUpdate(scope: String, id: String, syncedVersion: Int, memo: MemoDetail) throws {
+    /// Content still queued, on top of the id, revision and hash the server returned.
+    private static func applying(_ payload: MemoUpdatePayload, updatedAt: String, to memo: MemoDetail) -> MemoDetail {
+        var merged = memo
+        merged.notebookId = payload.notebookId
+        merged.title = payload.title
+        merged.contentMarkdown = payload.contentMarkdown
+        merged.contentText = payload.contentMarkdown
+        merged.excerpt = String(payload.contentMarkdown.prefix(160))
+        merged.tags = payload.tags
+        merged.updatedAt = updatedAt
+        if let json = OutboxFlusher.createContentJson(payload.contentJson, markdown: payload.contentMarkdown) {
+            merged.contentJson = json
+        }
+        return merged
+    }
+
+    /// Returns the note to mirror when a newer edit is still queued, or nil when there is none.
+    func rebaseUpdate(scope: String, id: String, syncedVersion: Int, memo: MemoDetail) throws -> MemoDetail? {
         try dbQueue.write { db in
             guard let row = try Row.fetchOne(
                 db,
                 sql: "SELECT * FROM mobile_sync_outbox WHERE scope = ? AND id = ?",
                 arguments: [scope, id]
-            ) else { return }
+            ) else { return nil }
             let version: Int = row["version"]
-            guard version > syncedVersion, row["kind"] as String == OutboxKind.memoUpdate.rawValue else { return }
+            guard version > syncedVersion, row["kind"] as String == OutboxKind.memoUpdate.rawValue else { return nil }
             var payload = try RTNoteJSON.decoder.decode(
                 MemoUpdatePayload.self,
                 from: Data((row["payload_json"] as String).utf8)
@@ -320,18 +339,7 @@ final class SyncOutboxRepository: @unchecked Sendable {
                 """,
                 arguments: [json, RTNoteDate.nowString(), scope, id]
             )
-        }
-    }
-
-    func pendingCreate(scope: String, memoId: String) throws -> OutboxItem? {
-        try dbQueue.read { db in
-            let id = Self.createQueueId(memoId: memoId)
-            guard let row = try Row.fetchOne(
-                db,
-                sql: "SELECT * FROM mobile_sync_outbox WHERE scope = ? AND id = ?",
-                arguments: [scope, id]
-            ) else { return nil }
-            return Self.item(from: row)
+            return Self.applying(payload, updatedAt: row["updated_at"], to: memo)
         }
     }
 

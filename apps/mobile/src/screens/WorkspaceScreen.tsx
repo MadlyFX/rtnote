@@ -18,8 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Alert, Pressable, Text } from "../components/LocalizedText";
-import { ApiRequestError } from "@rtnote/client";
-import { ATTACHMENT_TEXT_PREFIX, DEFAULT_MEMO_TITLE, getNotebookScopeIds, hasDiagramDocumentMarker, type MemoDetail, type MemoSummary, type Notebook } from "@rtnote/shared";
+import { ATTACHMENT_TEXT_PREFIX, getNotebookScopeIds, hasDiagramDocumentMarker, type MemoDetail, type MemoSummary, type Notebook } from "@rtnote/shared";
 import { MOBILE_UI_METRICS } from "@rtnote/shared/mobile-ui";
 import { DEFAULT_VOICE_MEMO_MAX_DURATION_MINUTES, type VoiceMemoMaxDurationMinutes } from "@rtnote/shared/voice-memo-names";
 import { clearMobileMemoDraft, readMobileMemoDraft, type MobileMemoDraft } from "../lib/mobile-drafts";
@@ -37,27 +36,21 @@ import {
 import { localizeUntitledMemoTitle, localizeMissingNotebookName, toMobileSyncErrorSourceText, useMobileLocale, getMobileCatalog } from "../lib/mobile-locale";
 import { useSession } from "../lib/session";
 import {
-  clearMobileMemoUpdateQueueItem,
   deleteMobileSyncQueueItem,
   discardMobileMemoConflict,
   getMobileConflictDraftClipboardText,
-  getMobileSyncErrorMessage,
-  isMobileSyncConflictError,
   listMobileSyncQueueItems,
-  markMobileMemoUpdateConflict,
-  markMobileMemoUpdateError,
-  queueMobileMemoUpdate,
-  shouldQueueMobileMemoSaveError,
 } from "../lib/sync-queue";
 import { deleteMobileMemos } from "../lib/mobile-memo-delete";
+import { saveMobileMemo } from "../lib/mobile-memo-save";
 import { removeMobileMemosFromListCache } from "../lib/mobile-memo-list-cache";
 import {
   createMobileDataScope,
+  createMobileMemoMirror,
   getLocalMemo,
   listLocalMemos,
   listLocalNotebooks,
   upsertLocalNotebook,
-  resolveLocalMemo,
   syncMobileLocalMirror,
   upsertLocalMemo,
 } from "../lib/local-mirror";
@@ -872,79 +865,21 @@ export const WorkspaceScreen = ({
   });
 
   const localUpdateMemoMutation = useMutation({
-    mutationFn: async ({ memo, payload }: { memo: MemoDetail; payload: MobileMemoUpdatePayload }) => {
-      const syncBaseMemo = await resolveLocalMemo(dataScope, memo.id) ?? memo;
-      const optimisticMemo = createOptimisticMemo(syncBaseMemo, payload);
-      const queuePayload = {
-        memoId: syncBaseMemo.id,
-        expectedRevision: syncBaseMemo.revision,
-        expectedContentHash: syncBaseMemo.contentHash,
-        title: optimisticMemo.title?.trim() || DEFAULT_MEMO_TITLE,
-        contentJson: optimisticMemo.contentJson,
-        contentMarkdown: optimisticMemo.contentMarkdown,
-        notebookId: optimisticMemo.notebookId,
-        tags: optimisticMemo.tags,
-      };
-
-      // Online-first: push immediately when the instance is reachable so common
-      // edits never sit in "Pending sync". Fall back to the durable outbox only when
-      // the network or server cannot accept the write right now.
-      if (client && !syncBaseMemo.id.startsWith("local:")) {
-        try {
-          const editSessionResponse = payload.contentMarkdown !== undefined
-            ? await client.createMemoEditSession(syncBaseMemo.id)
-            : null;
-
-          if (
-            editSessionResponse
-            && (
-              editSessionResponse.editSession.baseRevision !== syncBaseMemo.revision
-              || editSessionResponse.editSession.baseContentHash !== syncBaseMemo.contentHash
-            )
-          ) {
-            throw new ApiRequestError("Note changed before the offline draft could sync.", 409, "revision_conflict");
-          }
-
-          const response = await client.updateMemo(syncBaseMemo.id, {
-            expectedRevision: syncBaseMemo.revision,
-            ...(editSessionResponse
-              ? {
-                  expectedContentHash: syncBaseMemo.contentHash,
-                  editSessionId: editSessionResponse.editSession.id,
-                }
-              : {}),
-            ...payload,
-          });
-
-          await clearMobileMemoUpdateQueueItem(syncQueueScope, syncBaseMemo.id);
-          await refreshSyncQueueItems();
-          return response.memo;
-        } catch (error) {
-          const message = getMobileSyncErrorMessage(error);
-
-          if (isMobileSyncConflictError(error)) {
-            await queueMobileMemoUpdate(syncQueueScope, queuePayload);
-            await markMobileMemoUpdateConflict(syncQueueScope, syncBaseMemo.id, message);
-            await refreshSyncQueueItems();
-            return optimisticMemo;
-          }
-
-          await queueMobileMemoUpdate(syncQueueScope, queuePayload);
-          if (!shouldQueueMobileMemoSaveError(error)) {
-            await markMobileMemoUpdateError(syncQueueScope, syncBaseMemo.id, message);
-          }
-          await refreshSyncQueueItems();
-          // Durable local save succeeded; outbox will retry. Do not fail the editor.
-          return optimisticMemo;
-        }
-      }
-
-      await queueMobileMemoUpdate(syncQueueScope, queuePayload);
+    // Saves in the foreground go to the server first. `localOnly` stores the
+    // edit on the device without waiting for the network.
+    mutationFn: async ({ localOnly, memo, payload }: { localOnly?: boolean; memo: MemoDetail; payload: MobileMemoUpdatePayload }) => {
+      const savedMemo = await saveMobileMemo({
+        client,
+        localOnly,
+        memo,
+        mirror: createMobileMemoMirror(dataScope),
+        payload,
+        syncQueueScope,
+      });
       await refreshSyncQueueItems();
-      return optimisticMemo;
+      return savedMemo;
     },
     onSuccess: async (memo, variables) => {
-      await upsertLocalMemo(dataScope, memo);
       applyOptimisticMemoToCache(queryClient, variables.memo, memo);
       void runForcedSync();
     },

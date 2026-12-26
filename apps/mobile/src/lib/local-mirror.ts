@@ -217,6 +217,12 @@ export const upsertLocalMemo = async (scope: string, memo: MemoDetail) => {
   await upsertMemo(db, scope, memo);
 };
 
+/** The local note store of one account, as the note-saving code uses it. */
+export const createMobileMemoMirror = (scope: string) => ({
+  resolve: (memoId: string) => resolveLocalMemo(scope, memoId),
+  upsert: (memo: MemoDetail) => upsertLocalMemo(scope, memo),
+});
+
 export const deleteLocalMemo = async (scope: string, memoId: string) => {
   const db = await getDatabase();
   await db.runAsync(`DELETE FROM mobile_memos WHERE scope = ? AND id = ?`, scope, memoId);

@@ -3,6 +3,8 @@ import { ApiRequestError, type createRTNoteClient } from "@rtnote/client";
 import {
   createEmptySyncQueueSummary,
   createEmptySyncRunResult,
+  createExcerpt,
+  docToText,
   formatLocalDraftClipboardText,
   getNextSyncQueueRetryDelay,
   getSyncRetryAt,
@@ -13,7 +15,8 @@ import {
   type SyncQueueSummary,
   type SyncRunResult,
 } from "@rtnote/shared";
-import { readMobileMemoDraft } from "./mobile-drafts";
+import { readMobileMemoDraft, restoreDraftDoc } from "./mobile-drafts";
+import { runLocalMemoCommit, runMemoRequest } from "./mobile-memo-lock";
 
 const LEGACY_SYNC_QUEUE_KEY = "rtnote.mobile.syncQueue.v1";
 const SYNC_QUEUE_KEY_PREFIX = "rtnote.mobile.syncQueue.v2";
@@ -156,10 +159,39 @@ export const deleteMobileSyncQueueItem = async (scope: string, id: string) => {
   return loadMobileSyncQueueSummary(scope);
 };
 
-/** Drop a successful online update so a stale outbox entry cannot re-apply older content. */
-export const clearMobileMemoUpdateQueueItem = async (scope: string, memoId: string) => {
-  await removeMobileSyncQueueItem(scope, getMobileMemoUpdateQueueId(memoId));
-  return loadMobileSyncQueueSummary(scope);
+export const hasMobileMemoUpdateQueueItem = async (scope: string, memoId: string) => {
+  const id = getMobileMemoUpdateQueueId(memoId);
+  return (await readMobileSyncQueue(scope)).some((item) => item.id === id);
+};
+
+/**
+ * Bring the queue up to date after an online save and return the note to keep
+ * locally. Normally the queued edit is older and is dropped, so it cannot
+ * re-apply stale content. With `keepQueued` it was made while the save was in
+ * flight: it moves onto the new revision unless the save already contained it.
+ */
+export const settleMobileMemoOnlineSave = async (
+  scope: string,
+  memo: MemoDetail,
+  { keepQueued, sent }: {
+    keepQueued: boolean;
+    sent: Partial<Pick<MobileMemoUpdateSyncPayload, "title" | "contentJson" | "contentMarkdown" | "notebookId" | "tags">>;
+  },
+): Promise<MemoDetail> => {
+  const id = getMobileMemoUpdateQueueId(memo.id);
+  if (keepQueued) {
+    const queued = (await readMobileSyncQueue(scope)).find((item) => item.id === id);
+    const alreadySent = queued !== undefined
+      && queued.payload.title === sent.title
+      && queued.payload.notebookId === sent.notebookId
+      && JSON.stringify(queued.payload.tags) === JSON.stringify(sent.tags)
+      && JSON.stringify(queued.payload.contentJson) === JSON.stringify(sent.contentJson);
+    if (!alreadySent) {
+      return await rebaseQueuedMemoUpdate(scope, id, 0, memo) ?? memo;
+    }
+  }
+  await removeMobileSyncQueueItem(scope, id);
+  return memo;
 };
 
 /**
@@ -322,7 +354,12 @@ export const syncMobileQueuedChanges = async (
     .filter((item) => options.force || !item.nextAttemptAt || new Date(item.nextAttemptAt) <= now)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
 
-  for (const item of items) {
+  for (const listedItem of items) await runMemoRequest(listedItem.memoId, async () => {
+    // An online save may have replaced or finished this entry while we waited.
+    const item = (await readMobileSyncQueue(scope)).find((current) => current.id === listedItem.id);
+    if (!item || item.status === "conflict") {
+      return;
+    }
     const itemVersion = item.version ?? 1;
     result.attempted += 1;
     await updateMobileSyncQueueItem(scope, item.id, {
@@ -332,26 +369,31 @@ export const syncMobileQueuedChanges = async (
 
     try {
       const memo = await syncMobileQueueItem(client, item);
-      const removed = await removeMobileSyncQueueItem(scope, item.id, itemVersion);
-
-      if (removed) {
-        await options.onSynced?.(memo, item);
-      } else if (item.kind === "memo.create") {
-        const promoted = await promoteQueuedMemoCreate(scope, item.id, itemVersion, memo);
-        if (promoted) {
-          await options.onSynced?.(memo, item);
-        } else {
-          // User cancelled the offline create while it was in flight. The local
-          // row is already gone; soft-delete the remote orphan so it does not
-          // reappear on the next mirror sync.
-          try {
-            await client.deleteMemo(memo.id, { permanent: false });
-          } catch {
-            // Best-effort cleanup; a later full sync can still reconcile.
-          }
+      // The queue and the local note must change together, or an edit made at
+      // this moment could pair the new content with the old revision.
+      const createCancelled = await runLocalMemoCommit(async () => {
+        const removed = await removeMobileSyncQueueItem(scope, item.id, itemVersion);
+        // An edit made during the request keeps its content on the server's
+        // new id and revision, so neither the note nor the next save goes back.
+        const settledMemo = removed
+          ? memo
+          : item.kind === "memo.create"
+            ? await promoteQueuedMemoCreate(scope, item.id, itemVersion, memo)
+            : await rebaseQueuedMemoUpdate(scope, item.id, itemVersion, memo);
+        if (settledMemo) {
+          await options.onSynced?.(settledMemo, item);
         }
-      } else {
-        await rebaseQueuedMemoUpdate(scope, item.id, itemVersion, memo);
+        return !settledMemo && item.kind === "memo.create";
+      });
+      if (createCancelled) {
+        // User cancelled the offline create while it was in flight. The local
+        // row is already gone; soft-delete the remote orphan so it does not
+        // reappear on the next mirror sync.
+        try {
+          await client.deleteMemo(memo.id, { permanent: false });
+        } catch {
+          // Best-effort cleanup; a later full sync can still reconcile.
+        }
       }
       result.synced += 1;
     } catch (error) {
@@ -372,7 +414,7 @@ export const syncMobileQueuedChanges = async (
         result.failed += 1;
       }
     }
-  }
+  });
 
   return result;
 };
@@ -488,13 +530,41 @@ const removeMobileSyncQueueItem = async (scope: string, id: string, expectedVers
   return removed;
 };
 
-const rebaseQueuedMemoUpdate = async (scope: string, id: string, syncedVersion: number, memo: MemoDetail) => {
+/** The server's note with a newer local edit on top: server id and revision, local content. */
+const applyQueuedEdit = (
+  memo: MemoDetail,
+  payload: MobileMemoUpdateSyncPayload | MobileMemoCreateSyncPayload,
+  updatedAt: string,
+): MemoDetail => {
+  const contentJson = restoreDraftDoc(payload, memo);
+  const contentText = docToText(contentJson);
+  return {
+    ...memo,
+    notebookId: payload.notebookId,
+    title: payload.title,
+    contentJson,
+    contentMarkdown: payload.contentMarkdown,
+    contentText,
+    excerpt: createExcerpt(contentText),
+    tags: payload.tags,
+    updatedAt,
+  };
+};
+
+const rebaseQueuedMemoUpdate = async (
+  scope: string,
+  id: string,
+  syncedVersion: number,
+  memo: MemoDetail,
+): Promise<MemoDetail | null> => {
+  let rebased: MemoDetail | null = null;
   await mutateMobileSyncQueue(scope, (items) =>
     items.map((item) => {
       if (item.id !== id || item.kind !== "memo.update" || (item.version ?? 1) <= syncedVersion) {
         return item;
       }
 
+      rebased = applyQueuedEdit(memo, item.payload, item.updatedAt);
       return {
         ...item,
         payload: {
@@ -509,6 +579,7 @@ const rebaseQueuedMemoUpdate = async (scope: string, id: string, syncedVersion: 
       };
     })
   );
+  return rebased;
 };
 
 const promoteQueuedMemoCreate = async (
@@ -516,14 +587,14 @@ const promoteQueuedMemoCreate = async (
   id: string,
   syncedVersion: number,
   memo: MemoDetail
-): Promise<boolean> => {
-  let promoted = false;
+): Promise<MemoDetail | null> => {
+  let promoted: MemoDetail | null = null;
   await mutateMobileSyncQueue(scope, (items) => {
     const current = items.find((item) => item.id === id);
     if (!current || current.kind !== "memo.create" || current.version <= syncedVersion) {
       return items;
     }
-    promoted = true;
+    promoted = applyQueuedEdit(memo, current.payload, current.updatedAt);
     const now = new Date().toISOString();
     const promotedItem: MobileMemoUpdateSyncQueueItem = {
       id: getMobileMemoUpdateQueueId(memo.id),

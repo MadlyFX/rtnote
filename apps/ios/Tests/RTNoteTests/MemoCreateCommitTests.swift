@@ -214,4 +214,67 @@ final class MemoCreateCommitTests: XCTestCase {
             )
         )
     }
+
+    private func save(memoId: String?, text: String) throws -> String {
+        let outcome = try MemoCreateCommit.commit(
+            scope: scope,
+            memoId: memoId,
+            expectedRevision: nil,
+            expectedContentHash: nil,
+            notebookId: "nb1",
+            title: "Note",
+            contentMarkdown: text,
+            contentJSON: json(text),
+            tags: [],
+            mirror: mirror,
+            outbox: outbox,
+            drafts: drafts
+        )
+        switch outcome {
+        case .createdLocal(let id), .updatedMaterialized(let id):
+            return id
+        }
+    }
+
+    private func json(_ text: String) -> String {
+        "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"\(text)\"}]}]}"
+    }
+
+    func testAutosaveThenBackgroundThenDoneKeepsOneNote() throws {
+        let id = try save(memoId: nil, text: "one")
+        XCTAssertEqual(try save(memoId: id, text: "two"), id)
+        XCTAssertEqual(try save(memoId: id, text: "three"), id)
+
+        let all = try mirror.listMemos(scope: scope, params: LocalMemoListParams(filter: .all))
+        XCTAssertEqual(all.memos.map(\.id), [id])
+        let items = try outbox.listItems(scope: scope)
+        XCTAssertEqual(items.map(\.kind), [.memoCreate])
+        XCTAssertEqual(try items.first?.createPayload().contentJson, json("three"))
+        XCTAssertEqual(try mirror.resolveMemo(scope: scope, id: id)?.contentJson, try JSONValue.parse(json("three")))
+    }
+
+    func testSaveAfterTheLocalNoteSyncedUpdatesTheServerNote() throws {
+        let localId = try save(memoId: nil, text: "one")
+        try outbox.cancelMemo(scope: scope, memoId: localId)
+        var synced = MemoDetail.localPlaceholder(
+            id: "srv-1",
+            notebookId: "nb1",
+            title: "Note",
+            contentMarkdown: "one",
+            tags: [],
+            createdAt: RTNoteDate.nowString()
+        )
+        synced.revision = 1
+        synced.contentHash = "hash-1"
+        try mirror.replaceLocalMemoId(scope: scope, temporaryId: localId, memo: synced)
+
+        XCTAssertEqual(try save(memoId: localId, text: "two"), "srv-1")
+        let items = try outbox.listItems(scope: scope)
+        XCTAssertEqual(items.map(\.kind), [.memoUpdate])
+        XCTAssertEqual(items.first?.memoId, "srv-1")
+        XCTAssertEqual(try items.first?.updatePayload().expectedRevision, 1)
+        XCTAssertEqual(try items.first?.updatePayload().contentJson, json("two"))
+        let all = try mirror.listMemos(scope: scope, params: LocalMemoListParams(filter: .all))
+        XCTAssertEqual(all.memos.map(\.id), ["srv-1"])
+    }
 }

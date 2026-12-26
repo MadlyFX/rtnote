@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  getMobileCreateEditorStatusLabel,
   getMobileEditorSaveChrome,
   shouldScheduleMobileEditorAutosave,
 } from "./mobile-editor-save-chrome";
@@ -72,5 +73,35 @@ describe("shouldScheduleMobileEditorAutosave", () => {
     expect(shouldScheduleMobileEditorAutosave({ ...ready, closing: true })).toBe(false);
     expect(shouldScheduleMobileEditorAutosave({ ...ready, dirty: false })).toBe(false);
     expect(shouldScheduleMobileEditorAutosave({ ...ready, active: false })).toBe(false);
+  });
+});
+
+describe("getMobileCreateEditorStatusLabel", () => {
+  const base = {
+    dirty: false,
+    editorReady: true,
+    imageOperation: "idle" as const,
+    noteExists: false,
+    saveFailed: false,
+    saving: false,
+    sharedImagesPending: false,
+  };
+
+  test("never reports saved before the note exists", () => {
+    expect(getMobileCreateEditorStatusLabel({ ...base, editorReady: false })).toBe("Preparing");
+    expect(getMobileCreateEditorStatusLabel(base)).toBe("Not saved");
+  });
+
+  test("reports creation, upload and saving before saved", () => {
+    expect(getMobileCreateEditorStatusLabel({ ...base, imageOperation: "creating", sharedImagesPending: true })).toBe("Creating");
+    expect(getMobileCreateEditorStatusLabel({ ...base, noteExists: true, imageOperation: "uploading" })).toBe("Uploading");
+    expect(getMobileCreateEditorStatusLabel({ ...base, noteExists: true, saving: true })).toBe("Saving");
+    expect(getMobileCreateEditorStatusLabel({ ...base, noteExists: true })).toBe("Saved");
+  });
+
+  test("shows unsaved edits, unfinished shared images and failed saves", () => {
+    expect(getMobileCreateEditorStatusLabel({ ...base, noteExists: true, dirty: true })).toBe("Not saved");
+    expect(getMobileCreateEditorStatusLabel({ ...base, noteExists: true, sharedImagesPending: true })).toBe("Not saved");
+    expect(getMobileCreateEditorStatusLabel({ ...base, noteExists: true, dirty: true, saveFailed: true })).toBe("Save failed");
   });
 });

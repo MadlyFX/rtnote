@@ -39,6 +39,32 @@ final class MemoEditViewModel {
             .map { $0 }
     }
 
+    /// Whether a new note holds anything worth storing without being asked to.
+    func hasPersistableCreateContent(untitledTitle: String = MemoTitle.defaultTitle) -> Bool {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty, trimmedTitle != untitledTitle { return true }
+        if !tags.isEmpty { return true }
+        if !contentMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        guard let doc = try? JSONSerialization.jsonObject(with: Data(contentJSON.utf8)) as? [String: Any] else {
+            return false
+        }
+        return !Self.isBlankNode(doc)
+    }
+
+    /// Images, voice memos and other blocks count as content even without text.
+    private static func isBlankNode(_ node: [String: Any]) -> Bool {
+        switch node["type"] as? String {
+        case "text":
+            return (node["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case "hardBreak":
+            return true
+        case "doc", "paragraph":
+            return (node["content"] as? [[String: Any]] ?? []).allSatisfy { isBlankNode($0) }
+        default:
+            return false
+        }
+    }
+
     func markDirty() {
         guard !suppressPersistence else { return }
         editGeneration &+= 1
@@ -101,6 +127,8 @@ final class MemoEditViewModel {
             return try await operation()
         } catch {
             suppressPersistence = false
+            // Nothing was stored, so the content still needs saving.
+            isDirty = true
             self.error = error.localizedDescription
             return nil
         }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { File as ExpoFile } from "expo-file-system";
-import { BackHandler, Platform } from "react-native";
+import { AppState, BackHandler, Platform, type AppStateStatus } from "react-native";
 import {
   DEFAULT_MEMO_TITLE,
   isDefaultMemoTitle,
@@ -16,7 +16,9 @@ import type { LocalTiptapEditorRef } from "../components/LocalTiptapEditor";
 import {
   applyMobileEditorUpload,
   cancelMobileEditorUpload,
+  ensureUploadedResourcesInDoc,
   flushMobileEditor,
+  type UploadedEditorEntry,
 } from "../lib/mobile-editor-controller";
 import { clearMobileMemoDraft, restoreDraftDoc, writeMobileMemoDraft, type MobileMemoDraft } from "../lib/mobile-drafts";
 import { prepareUploadAsset } from "../lib/mobile-image-upload";
@@ -46,7 +48,7 @@ import { uploadMobileResource } from "../lib/mobile-resource-upload";
 export type MobileMemoUpdateMutation = UseMutationResult<
   MemoDetail,
   Error,
-  { memo: MemoDetail; payload: MobileMemoUpdatePayload }
+  { localOnly?: boolean; memo: MemoDetail; payload: MobileMemoUpdatePayload }
 >;
 
 export const resolveEditableMemoTitle = (title?: string | null) => {
@@ -126,6 +128,10 @@ export const useMobileRichEditor = ({
   const contentMarkdownRef = useRef(restoredDraft?.contentMarkdown ?? memo?.contentMarkdown ?? "");
   const contentSnapshotRef = useRef(JSON.stringify(contentJsonRef.current));
   const dirtyRef = useRef(Boolean(restoredDraft));
+  // Counts edits, including the title, notebook and tags, so a save that
+  // finishes late cannot mark newer edits as saved.
+  const editGenerationRef = useRef(0);
+  const savedGenerationRef = useRef(0);
   const flushResolverRef = useRef<(() => void) | null>(null);
   const savingRef = useRef(false);
   const uploadingRef = useRef(false);
@@ -158,6 +164,12 @@ export const useMobileRichEditor = ({
   });
   const scheduleAutosave = () => {
     setAutosaveGeneration((current) => current + 1);
+  };
+  const markDirty = () => {
+    editGenerationRef.current += 1;
+    dirtyRef.current = true;
+    setDirty(true);
+    scheduleAutosave();
   };
   const titleRef = useRef(title);
   const tagsTextRef = useRef(tagsText);
@@ -229,6 +241,17 @@ export const useMobileRichEditor = ({
     }
   }, [active, alreadyReady, editorRef, initialDraft, initialFocus, memo]);
 
+  const writeDraft = (currentMemo: MemoDetail) => writeMobileMemoDraft({
+    memoId: currentMemo.id,
+    expectedRevision: currentMemo.revision,
+    title: titleRef.current.trim(),
+    contentJson: contentJsonRef.current,
+    contentMarkdown: contentMarkdownRef.current,
+    notebookId: notebookIdRef.current,
+    tagsText: tagsTextRef.current,
+    updatedAt: new Date().toISOString(),
+  });
+
   const persistDraft = async (contentJson: TiptapDoc) => {
     const currentMemo = memoBaseRef.current;
     if (!active || !currentMemo) {
@@ -243,39 +266,36 @@ export const useMobileRichEditor = ({
     contentSnapshotRef.current = contentSnapshot;
     contentJsonRef.current = contentJson;
     contentMarkdownRef.current = docToMarkdown(contentJson);
-    dirtyRef.current = true;
-    setDirty(true);
-    scheduleAutosave();
+    markDirty();
     setError(null);
     flushResolverRef.current?.();
     flushResolverRef.current = null;
-    await writeMobileMemoDraft({
-      memoId: currentMemo.id,
-      expectedRevision: currentMemo.revision,
-      title: titleRef.current.trim(),
-      contentJson: contentJsonRef.current,
-      contentMarkdown: contentMarkdownRef.current,
-      notebookId: notebookIdRef.current,
-      tagsText: tagsTextRef.current,
-      updatedAt: new Date().toISOString(),
-    });
+    await writeDraft(currentMemo);
   };
 
-  const save = async () => {
+  /**
+   * `localOnly` stores the edit on the device at once, even while an online
+   * save is running; it is used when the app leaves the foreground.
+   */
+  const save = async ({ localOnly = false }: { localOnly?: boolean } = {}) => {
     const currentMemo = memoBaseRef.current;
-    if (!currentMemo || savingRef.current || !notebookIdRef.current) {
+    if (!currentMemo || (savingRef.current && !localOnly) || !notebookIdRef.current) {
       return null;
     }
     if (!dirtyRef.current) {
       return currentMemo;
     }
-    const dirtyGenerationAtStart = contentSnapshotRef.current;
-    savingRef.current = true;
-    setSaving(true);
-    setError(null);
+    const generationAtStart = editGenerationRef.current;
+    const sessionKeyAtStart = sessionKeyRef.current;
+    if (!localOnly) {
+      savingRef.current = true;
+      setSaving(true);
+      setError(null);
+    }
 
     try {
       const savedMemo = await updateMutation.mutateAsync({
+        localOnly,
         memo: currentMemo,
         payload: {
           title: titleRef.current.trim() || DEFAULT_MEMO_TITLE,
@@ -285,11 +305,17 @@ export const useMobileRichEditor = ({
           tags: parseTags(tagsTextRef.current),
         },
       });
+      if (sessionKeyRef.current !== sessionKeyAtStart) {
+        // The editor has moved on to another note; its state is not ours.
+        await clearMobileMemoDraft(currentMemo.id);
+        return savedMemo;
+      }
       memoBaseRef.current = savedMemo;
-      await clearMobileMemoDraft(currentMemo.id);
-      if (contentSnapshotRef.current === dirtyGenerationAtStart) {
+      savedGenerationRef.current = Math.max(savedGenerationRef.current, generationAtStart);
+      if (editGenerationRef.current === savedGenerationRef.current) {
         dirtyRef.current = false;
         setDirty(false);
+        await clearMobileMemoDraft(currentMemo.id);
       } else {
         // Edits landed while this save was in flight. Bump the generation so
         // the next autosave waits out another quiet period instead of firing
@@ -301,15 +327,20 @@ export const useMobileRichEditor = ({
       setDraftRestored(false);
       return savedMemo;
     } catch (saveError) {
-      closingRef.current = false;
+      if (sessionKeyRef.current !== sessionKeyAtStart) return null;
+      if (!localOnly) closingRef.current = false;
+      // Nothing was stored, so the draft is what brings this edit back.
+      void writeDraft(currentMemo).catch(() => undefined);
       setError(saveError instanceof Error ? saveError.message : "Save failed");
       return null;
     } finally {
-      savingRef.current = false;
-      setSaving(false);
-      // A back/done tap during autosave is remembered and finished here.
-      if (closingRef.current && !closeInFlightRef.current) {
-        void requestCloseRef.current();
+      if (!localOnly) {
+        savingRef.current = false;
+        setSaving(false);
+        // A back/done tap during autosave is remembered and finished here.
+        if (closingRef.current && !closeInFlightRef.current) {
+          void requestCloseRef.current();
+        }
       }
     }
   };
@@ -383,6 +414,7 @@ export const useMobileRichEditor = ({
 
     let uploadId: string | null = null;
     const sources: string[] = [];
+    const uploaded: UploadedEditorEntry[] = [];
     uploadingRef.current = true;
     setUploading(true);
     setError(null);
@@ -391,12 +423,14 @@ export const useMobileRichEditor = ({
         const isImage = asset.mimeType?.startsWith("image/") ?? false;
         uploadId = isImage ? createMobileImageUploadId() : null;
         if (isImage && uploadId) {
-          const previewDataUrl = await createLocalImagePreviewDataUrl(asset);
+          const previewDataUrl = await createLocalImagePreviewDataUrl(asset).catch(() => "");
           safeDomCall(() => editorRef.current?.beginImageUpload(uploadId, previewDataUrl));
         }
         const uploadAsset = await prepareUploadAsset(asset, imageCompressionEnabled);
         const { resource } = await uploadMobileResource(client, currentMemo.id, uploadAsset);
-        applyMobileEditorUpload(editorRef, resource, uploadId, uploadAsset.name || (resource.kind === "image" ? "Image" : "Attachment"));
+        const fallbackFilename = uploadAsset.name || (resource.kind === "image" ? "Image" : "Attachment");
+        applyMobileEditorUpload(editorRef, resource, uploadId, fallbackFilename);
+        uploaded.push({ fallbackFilename, resource });
         if (resource.kind === "image") sources.push(resource.url);
         uploadId = null;
       }
@@ -404,9 +438,30 @@ export const useMobileRichEditor = ({
       cancelMobileEditorUpload(editorRef, uploadId);
       setError(uploadError instanceof Error ? uploadError.message : "Could not upload the attachment");
     } finally {
-      safeDomCall(() => editorRef.current?.finishImageBatch(sources));
+      if (sources.length > 0) {
+        safeDomCall(() => editorRef.current?.finishImageBatch(sources));
+      }
+      if (uploaded.length > 0) {
+        await flushEditor();
+        const ensuredDoc = ensureUploadedResourcesInDoc(
+          contentJsonRef.current,
+          uploaded,
+          getMobileCatalog(resolvedLocale).mobile.common.attachmentPrefix,
+        );
+        if (ensuredDoc !== contentJsonRef.current) {
+          contentJsonRef.current = ensuredDoc;
+          contentMarkdownRef.current = docToMarkdown(ensuredDoc);
+          contentSnapshotRef.current = JSON.stringify(ensuredDoc);
+          safeDomCall(() => editorRef.current?.setContent(contentSnapshotRef.current));
+        }
+        markDirty();
+      }
       uploadingRef.current = false;
       setUploading(false);
+      // Save now, not after the typing pause: the file is already on the server.
+      if (uploaded.length > 0) {
+        await save();
+      }
     }
   };
 
@@ -465,16 +520,7 @@ export const useMobileRichEditor = ({
       return;
     }
     const timeout = setTimeout(() => {
-      void writeMobileMemoDraft({
-        memoId: currentMemo.id,
-        expectedRevision: currentMemo.revision,
-        title: titleRef.current.trim(),
-        contentJson: contentJsonRef.current,
-        contentMarkdown: contentMarkdownRef.current,
-        notebookId: notebookIdRef.current,
-        tagsText: tagsTextRef.current,
-        updatedAt: new Date().toISOString(),
-      });
+      void writeDraft(currentMemo).catch(() => undefined);
     }, 350);
     return () => clearTimeout(timeout);
   }, [active, dirty, memo, notebookId, tagsText, title]);
@@ -491,16 +537,31 @@ export const useMobileRichEditor = ({
       return;
     }
     const timeout = setTimeout(() => {
-      void flushEditor().then(save);
+      void flushEditor().then(() => save());
     }, MOBILE_EDITOR_AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timeout);
   }, [active, autosaveGeneration, dirty, memo, notebookId, ready, tagsText, title]);
 
-  const markDirty = () => {
-    dirtyRef.current = true;
-    setDirty(true);
-    scheduleAutosave();
+  const saveForBackgroundRef = useRef<() => void>(() => undefined);
+  saveForBackgroundRef.current = () => {
+    // Uploads and a running save do not matter here: placeholders are never
+    // part of the reported document, and overlapping saves keep their order.
+    void save({ localOnly: true });
+    // Then pick up keystrokes the WebView has not reported yet.
+    void flushMobileEditor(editorRef, flushResolverRef, 300).then(() => save({ localOnly: true }));
   };
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      if (nextState !== "active") {
+        saveForBackgroundRef.current();
+      }
+    });
+    return () => subscription.remove();
+  }, [active]);
 
   return {
     contentMarkdown: contentMarkdownRef.current,
