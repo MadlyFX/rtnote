@@ -4356,7 +4356,7 @@ const RichEditorPane = ({
             : useMarkdownSourceEditor
               // Source mode: fill the pane and scroll inside the textarea (not a 300px card).
               ? "flex flex-col overflow-hidden"
-              : "overflow-y-auto lg:[scrollbar-gutter:stable_both-edges]"
+              : "overscroll-y-contain overflow-y-auto lg:[scrollbar-gutter:stable_both-edges]"
         )}
       >
         {noteProse.customCss.trim() ? (
@@ -4373,7 +4373,7 @@ const RichEditorPane = ({
               : undefined
           }
           className={cn(
-            "flex gap-8 transition-all duration-200",
+            "flex gap-8 transition-[padding] duration-200",
             useMarkdownSourceEditor
               ? "h-full min-h-0 flex-1 items-stretch px-0 py-0"
               : cn("min-h-full items-start py-2", MEMO_EDITOR_READING_GUTTER_CLASS_NAME),

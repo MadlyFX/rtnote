@@ -5,7 +5,7 @@ import type { Editor } from "@tiptap/react";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { buildOutlineTree, type OutlineItem, type OutlineTreeItem } from "@/lib/editor-outline";
+import { buildOutlineTree, findActiveOutlineItem, type OutlineItem, type OutlineTreeItem } from "@/lib/editor-outline";
 import { mapCollapsedOutlinePositions, readOutlineSnapshot, restoreOutlinePositions, writeOutlineSnapshot, type OutlineSnapshot } from "@/lib/editor-outline-state";
 import { cn } from "@/lib/utils";
 import { EDITOR_OUTLINE_WIDTH } from "@/lib/workspace-ui";
@@ -155,20 +155,29 @@ export const EditorOutline = ({ editor, memoId, editingMemoIdRef, scrollContaine
       return;
     }
 
+    const headingElements: Array<HTMLElement | null> = Array.from({ length: items.length }, () => null);
+    const getHeadingTop = (item: OutlineItem, index: number): number | null => {
+      let element = headingElements[index];
+      if (!element || !element.isConnected) {
+        const domNode = editor && !editor.isDestroyed ? editor.view.nodeDOM(item.pos) : null;
+        element = domNode instanceof HTMLElement ? domNode : null;
+        headingElements[index] = element;
+      }
+      if (!element || element.getClientRects().length === 0) {
+        return null;
+      }
+      return element.getBoundingClientRect().top;
+    };
+
+    let frameId: number | null = null;
     const updateFromScroll = () => {
+      frameId = null;
       if (Date.now() < scrollTrackingPausedUntilRef.current) {
         return;
       }
 
       const threshold = scrollContainer.getBoundingClientRect().top + 96;
-      let activeItem: OutlineItem | null = null;
-
-      for (const item of items) {
-        const element = editor?.view.nodeDOM(item.pos);
-        if (element instanceof HTMLElement && element.getBoundingClientRect().top <= threshold) {
-          activeItem = item;
-        }
-      }
+      const activeItem = findActiveOutlineItem(items, getHeadingTop, threshold);
 
       if (activeItem) {
         const nextActivePos = activeItem.pos;
@@ -176,9 +185,19 @@ export const EditorOutline = ({ editor, memoId, editingMemoIdRef, scrollContaine
       }
     };
 
-    scrollContainer.addEventListener("scroll", updateFromScroll, { passive: true });
+    const scheduleUpdateFromScroll = () => {
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(updateFromScroll);
+    };
+
+    scrollContainer.addEventListener("scroll", scheduleUpdateFromScroll, { passive: true });
     updateFromScroll();
-    return () => scrollContainer.removeEventListener("scroll", updateFromScroll);
+    return () => {
+      scrollContainer.removeEventListener("scroll", scheduleUpdateFromScroll);
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+      }
+    };
   }, [editor, items, scrollContainer]);
 
   const jumpToHeading = (item: OutlineItem) => {
