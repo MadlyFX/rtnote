@@ -17,11 +17,13 @@ describe("bilingual content locale", () => {
     }
   });
 
-  test("the import guide is English-only and the demo notebook falls back to English for ja/pl/ru", () => {
+  test("the import guide and the demo notebook are English-only for every UI language", () => {
     const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
     expect(read("../components/EvernoteImportGuidePane.tsx"))
       .not.toContain("prefersChineseContent");
-    expect(read("../components/WorkspaceApp.tsx"))
-      .toContain("const demoNotebook = prefersChineseContent(i18n.resolvedLanguage)");
+    const workspace = read("../components/WorkspaceApp.tsx");
+    expect(workspace).toContain('notebook.slug === "feature-demos"');
+    expect(workspace).toContain('"nb_demo_features_en"');
+    expect(workspace).not.toContain('"nb_demo_features"');
   });
 });
