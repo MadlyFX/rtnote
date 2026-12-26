@@ -1,6 +1,6 @@
 import { type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { MemoDetail, MemoSummary, Notebook, TiptapDoc } from "@rtnote/shared";
-import { listLocalMemos } from "../lib/local-mirror";
+import type { listLocalMemos } from "../lib/local-mirror";
 import { memoHasExactTag } from "../lib/mobile-tags";
 import { markdownToLocalText, sortMemoSummaries } from "./workspace-utils";
 

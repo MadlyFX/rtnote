@@ -1176,16 +1176,25 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
 
     void onReadyRef.current(Math.round(performance.now() - startedAtRef.current));
     const handlePageHide = () => flush();
+    // Losing focus is the first sign of leaving the app; report edits still
+    // inside the typing pause before Android suspends the WebView.
+    const handleBlur = () => {
+      if (changeTimerRef.current !== null) {
+        flush();
+      }
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         flush();
       }
     };
     window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("blur", handleBlur);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("blur", handleBlur);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (changeTimerRef.current !== null) {
         window.clearTimeout(changeTimerRef.current);
@@ -2345,6 +2354,16 @@ const replaceImageUploadPlaceholder = (
 ) => {
   const match = findImageUploadPlaceholder(editor, placeholderSource);
   if (!match) {
+    // The placeholder is gone, for example after the preview could not be read
+    // or the content was reloaded. The upload still belongs in the note.
+    if (editor.schema.nodes.image) {
+      editor.view.dispatch(createImageInsertTransaction(editor.state, {
+        alt,
+        src: imageSource,
+        title: null,
+        width: NEW_IMAGE_WIDTH_PERCENT,
+      }));
+    }
     return;
   }
   editor.chain().command(({ tr, dispatch }) => {

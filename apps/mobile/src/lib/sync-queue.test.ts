@@ -19,13 +19,13 @@ mock.module("@react-native-async-storage/async-storage", () => ({
 const {
   armMobileSyncQueueImmediateRetry,
   cancelMobileMemoQueueItems,
-  clearMobileMemoUpdateQueueItem,
   discardMobileMemoConflict,
   getMobileConflictDraftClipboardText,
   listMobileSyncQueueItems,
   markMobileMemoUpdateError,
   queueMobileMemoCreate,
   queueMobileMemoUpdate,
+  settleMobileMemoOnlineSave,
   syncMobileQueuedChanges,
 } = await import("./sync-queue");
 const { writeMobileMemoDraft, clearMobileMemoDraft } = await import("./mobile-drafts");
@@ -202,12 +202,23 @@ test("promotes an edit made while an offline create is syncing", async () => {
       return createResponse.then((memo) => ({ memo }));
     },
   };
-  const sync = syncMobileQueuedChanges(client as never, scope);
+  // The colour exists only in the JSON; Markdown cannot carry it.
+  const contentJson = {
+    type: "doc" as const,
+    content: [{ type: "paragraph", content: [{ type: "text", text: "newest", marks: [{ type: "textStyle", attrs: { color: "#f26b1d" } }] }] }],
+  };
+  let syncedMemo: MemoDetail | null = null;
+  const sync = syncMobileQueuedChanges(client as never, scope, {
+    onSynced: (memo) => {
+      syncedMemo = memo;
+    },
+  });
   await createStarted;
   await queueMobileMemoUpdate(scope, {
     ...basePayload,
     memoId: "local:one",
     title: "Newest",
+    contentJson,
     contentMarkdown: "newest",
   });
   resolveCreate?.(createMemo({ id: "memo-remote", revision: 0, contentHash: "hash-remote" }));
@@ -218,6 +229,16 @@ test("promotes an edit made while an offline create is syncing", async () => {
   expect(queued?.memoId).toBe("memo-remote");
   expect(queued?.payload.title).toBe("Newest");
   expect(queued?.payload.expectedContentHash).toBe("hash-remote");
+  expect(queued?.payload.contentJson).toEqual(contentJson);
+  expect(syncedMemo).toMatchObject({
+    id: "memo-remote",
+    revision: 0,
+    contentHash: "hash-remote",
+    title: "Newest",
+    contentJson,
+    contentMarkdown: "newest",
+    contentText: "newest",
+  });
 });
 
 test("cancels queue items for a memo", async () => {
@@ -268,10 +289,11 @@ test("force sync ignores backoff and retries errored items immediately", async (
   expect(await listMobileSyncQueueItems(scope)).toHaveLength(0);
 });
 
-test("clearMobileMemoUpdateQueueItem drops a stale outbox update after online save", async () => {
+test("settling an online save drops a stale outbox update after online save", async () => {
   const scope = "https://one.example";
   await queueMobileMemoUpdate(scope, basePayload);
-  await clearMobileMemoUpdateQueueItem(scope, "memo-1");
+  const saved = createMemo({ revision: 2, contentHash: "hash-2" });
+  expect(await settleMobileMemoOnlineSave(scope, saved, { keepQueued: false, sent: basePayload })).toBe(saved);
   expect(await listMobileSyncQueueItems(scope)).toHaveLength(0);
 });
 
