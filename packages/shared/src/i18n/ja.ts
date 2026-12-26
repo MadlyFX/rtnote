@@ -977,6 +977,15 @@ export const ja = {
     },
     imageCompressionTitle: "ノート内の画像を圧縮",
     imageCompressionAria: "ノート内の画像を圧縮する",
+    startupNotebook: {
+      title: "起動時に開くノートブック",
+      all: "すべてのノート",
+      last: "最後に開いたノートブック",
+      specific: "指定のノートブック",
+      chooseNotebook: "ノートブックを選択",
+      missing: "指定のノートブックは利用できません。起動時にすべてのノートを開きます。",
+      saveFailed: "起動時のノートブック設定を保存できませんでした。",
+    },
     showDescendantNotesTitle: "サブノートブックのノートを表示",
     showDescendantNotesAria: "親ノートブックにサブノートブックのノートを表示する",
     loginItem: {

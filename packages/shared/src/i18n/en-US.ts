@@ -966,6 +966,15 @@ export const enUS = {
     },
     imageCompressionTitle: "Compress note images",
     imageCompressionAria: "Compress note images",
+    startupNotebook: {
+      title: "Startup default notebook",
+      all: "All notes",
+      last: "Last opened notebook",
+      specific: "Specific notebook",
+      chooseNotebook: "Choose a notebook",
+      missing: "That notebook is unavailable. All notes will open at startup.",
+      saveFailed: "Could not save the startup notebook setting.",
+    },
     showDescendantNotesTitle: "Show notes from sub-notebooks",
     showDescendantNotesAria: "Show notes from sub-notebooks in parent notebooks",
     loginItem: {

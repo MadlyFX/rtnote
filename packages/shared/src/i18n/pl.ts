@@ -977,6 +977,15 @@ export const pl = {
     },
     imageCompressionTitle: "Kompresuj obrazy w notatkach",
     imageCompressionAria: "Kompresuj obrazy w notatkach",
+    startupNotebook: {
+      title: "Domyślny notatnik przy uruchomieniu",
+      all: "Wszystkie notatki",
+      last: "Ostatnio otwarty notatnik",
+      specific: "Wybrany notatnik",
+      chooseNotebook: "Wybierz notatnik",
+      missing: "Ten notatnik jest niedostępny. Po uruchomieniu otworzą się wszystkie notatki.",
+      saveFailed: "Nie udało się zapisać ustawienia notatnika startowego.",
+    },
     showDescendantNotesTitle: "Pokazuj notatki z podnotatników",
     showDescendantNotesAria: "Pokazuj notatki z podnotatników w notatnikach nadrzędnych",
     loginItem: {

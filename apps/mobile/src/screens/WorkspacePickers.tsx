@@ -89,10 +89,12 @@ export const NotebookPickerModal = ({
   onClose,
   onCreate,
   onSelect,
+  title,
   visible,
 }: {
   activeNotebookId: string;
   includeAllNotes?: boolean;
+  title?: string;
   notebooks: Notebook[];
   onClose: () => void;
   onCreate?: (name: string, parentId: string | null) => Promise<string>;
@@ -177,8 +179,8 @@ export const NotebookPickerModal = ({
           <View style={styles.actionSheetHandle} />
           <View style={styles.notebookPickerHeader}>
             <View style={styles.notebookPickerHeaderText}>
-              <Text style={styles.actionSheetTitle}>Switch notebook</Text>
-              <Text style={styles.panelLabel}>{translate(`Current: ${activeNotebookName}`)}</Text>
+              <Text style={styles.actionSheetTitle}>{title ?? "Switch notebook"}</Text>
+              {(!title || activeNotebookId) && <Text style={styles.panelLabel}>{translate(`Current: ${activeNotebookName}`)}</Text>}
             </View>
             <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} style={styles.notebookPickerCloseButton}>
               <X color="#0f172a" size={20} />

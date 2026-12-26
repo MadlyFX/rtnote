@@ -988,6 +988,15 @@ export const ru = {
     },
     imageCompressionTitle: "Сжимать изображения в заметках",
     imageCompressionAria: "Сжимать изображения в заметках",
+    startupNotebook: {
+      title: "Блокнот при запуске",
+      all: "Все заметки",
+      last: "Последний открытый блокнот",
+      specific: "Выбранный блокнот",
+      chooseNotebook: "Выбрать блокнот",
+      missing: "Этот блокнот недоступен. При запуске откроются все заметки.",
+      saveFailed: "Не удалось сохранить настройку блокнота при запуске.",
+    },
     showDescendantNotesTitle: "Показывать заметки из вложенных блокнотов",
     showDescendantNotesAria: "Показывать в родительском блокноте заметки из вложенных блокнотов",
     loginItem: {

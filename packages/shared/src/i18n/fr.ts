@@ -1069,6 +1069,15 @@ export const fr = {
     },
     imageCompressionTitle: "Compresser les images des notes",
     imageCompressionAria: "Compresser les images des notes",
+    "startupNotebook": {
+      "title": "Carnet par défaut au démarrage",
+      "all": "Toutes les notes",
+      "last": "Dernier carnet ouvert",
+      "specific": "Carnet spécifique",
+      "chooseNotebook": "Choisir un carnet",
+      "missing": "Ce carnet est indisponible. Toutes les notes seront ouvertes au démarrage.",
+      "saveFailed": "Impossible d’enregistrer le réglage du carnet de démarrage.",
+    },
     showDescendantNotesTitle: "Afficher les notes des sous-carnets",
     showDescendantNotesAria: "Afficher les notes des sous-carnets dans les carnets parents",
     loginItem: {
