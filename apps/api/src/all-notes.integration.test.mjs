@@ -39,7 +39,7 @@ test("upgrades an existing workspace and applies the signed-in user's All notes 
     while (await backfillMemoTitleFeed(db)) {}
     const user = { actorType: "user", actorId: "alice" };
     const input = { workspaceId: "ws", userId: user.actorId, scope: "all-notes" };
-    const books = (userId) => listNotebooks(db, "ws", userId);
+    const books = (userId) => listNotebooks(db, "ws", undefined, userId);
     const setHidden = (id, hiddenFromAllNotes) => updateNotebookRecord(db, "ws", id, { hiddenFromAllNotes }, user);
     const count = async (options) => (await listMemos(db, { ...input, limit: 1, ...options })).totalCount;
     const before = (await books("alice")).find((book) => book.id === "parent");

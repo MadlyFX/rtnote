@@ -249,11 +249,57 @@ export const UserUpdateSchema = z
   })
   .refine((input) => Object.keys(input).length > 0, "At least one field is required.");
 
+/** Ids of the notebooks a token is limited to. Each includes everything inside it. */
+export const TokenNotebookIdsSchema = z
+  .array(z.string().trim().min(1).max(120))
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length, "Notebook ids must be unique.");
+
+/** The access level applied to every notebook a limited token can reach. */
+export const TokenNotebookAccessLevelSchema = z.enum(["read", "write"]);
+
+export type TokenNotebookAccessLevel = z.infer<typeof TokenNotebookAccessLevelSchema>;
+
 export const ApiTokenCreateSchema = z.object({
   name: z.string().trim().min(1).max(80),
   scopes: z.array(z.string().trim().min(1).max(80)).min(1).max(32),
   expiresAt: z.string().datetime().nullable().optional(),
+  /** Omitted or null = every notebook. An array limits the token to those notebooks. */
+  notebookIds: TokenNotebookIdsSchema.nullable().optional(),
+  notebookAccessLevel: TokenNotebookAccessLevelSchema.optional(),
 });
+
+/** A person's answer to an MCP client that asked for access. */
+export const McpOAuthAuthorizeSchema = z
+  .object({
+    clientId: z.string().trim().min(1).max(2048),
+    redirectUri: z.string().trim().min(1).max(2048),
+    // Some clients pack a lot into state; Google account linking exceeds 2 KB.
+    state: z.string().max(16384).optional(),
+    codeChallenge: z.string().trim().min(43).max(128),
+    codeChallengeMethod: z.literal("S256"),
+    resource: z.string().trim().max(2048).nullable().optional(),
+    scope: z.string().trim().max(1024).nullable().optional(),
+    decision: z.enum(["approve", "deny"]),
+    scopes: z.array(z.string().trim().min(1).max(80)).min(1).max(32).optional(),
+    /** Null = every notebook. An approval must say which it is. */
+    notebookIds: TokenNotebookIdsSchema.nullable().optional(),
+    notebookAccessLevel: TokenNotebookAccessLevelSchema.optional(),
+  })
+  .refine((input) => input.decision !== "approve" || input.scopes !== undefined, "scopes is required to approve access.")
+  .refine((input) => input.decision !== "approve" || input.notebookIds !== undefined, "notebookIds is required to approve access. Send null for every notebook.")
+  .refine((input) => input.notebookIds?.length !== 0, "Choose at least one notebook.");
+
+export const ApiTokenUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    scopes: z.array(z.string().trim().min(1).max(80)).min(1).max(32).optional(),
+    expiresAt: z.string().datetime().nullable().optional(),
+    /** Omitted = unchanged; an array limits the token; null = every notebook. */
+    notebookIds: TokenNotebookIdsSchema.nullable().optional(),
+    notebookAccessLevel: TokenNotebookAccessLevelSchema.optional(),
+  })
+  .refine((input) => Object.keys(input).length > 0, "At least one field is required.");
 
 export const TagRenameSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -420,6 +466,8 @@ export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 export type UserCreateInput = z.infer<typeof UserCreateSchema>;
 export type UserUpdateInput = z.infer<typeof UserUpdateSchema>;
 export type ApiTokenCreateInput = z.infer<typeof ApiTokenCreateSchema>;
+export type ApiTokenUpdateInput = z.infer<typeof ApiTokenUpdateSchema>;
+export type McpOAuthAuthorizeInput = z.infer<typeof McpOAuthAuthorizeSchema>;
 export type TagRenameInput = z.infer<typeof TagRenameSchema>;
 export type ResourceUpdateInput = z.infer<typeof ResourceUpdateSchema>;
 export type ObjectStorageSettingsUpdateInput = z.infer<typeof ObjectStorageSettingsUpdateSchema>;

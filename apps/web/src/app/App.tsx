@@ -37,6 +37,7 @@ const PublicSharePage = lazyWithRetry(() => import("@/components/PublicSharePage
 const PublicTableFormPage = lazyWithRetry(() => import("@/components/PublicTableFormPage").then((module) => ({ default: module.PublicTableFormPage })));
 const NoteWindowApp = lazyWithRetry(() => import("@/components/NoteWindowApp").then((module) => ({ default: module.NoteWindowApp })));
 const NotebookSiteManagementPage = lazyWithRetry(() => import("@/components/NotebookSiteManagementPage").then((module) => ({ default: module.NotebookSiteManagementPage })));
+const OAuthAuthorizePage = lazyWithRetry(() => import("@/components/OAuthAuthorizePage").then((module) => ({ default: module.OAuthAuthorizePage })));
 
 const AuthLoadingScreen = ({ title, detail }: { title?: string; detail?: string }) => {
   const branding = useBranding();
@@ -69,7 +70,13 @@ const EvernoteMigrationRoute = () => {
   );
 };
 
-const AuthenticatedWorkspace = ({ siteManagement = false }: { siteManagement?: boolean }) => {
+const AuthenticatedWorkspace = ({
+  siteManagement = false,
+  oauthAuthorize = false,
+}: {
+  siteManagement?: boolean;
+  oauthAuthorize?: boolean;
+}) => {
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
   const desktopBridge = window.rtnoteDesktop;
@@ -312,7 +319,7 @@ const AuthenticatedWorkspace = ({ siteManagement = false }: { siteManagement?: b
         </div>
       )}
       <Suspense fallback={<AuthLoadingScreen />}>
-        {siteManagement ? <NotebookSiteManagementPage /> : <WorkspaceApp
+        {oauthAuthorize ? <OAuthAuthorizePage user={session.user} /> : siteManagement ? <NotebookSiteManagementPage /> : <WorkspaceApp
           key={JSON.stringify([getConfiguredDesktopApiBaseUrl(), session.user?.id])}
           authRequired={session.authRequired}
           demoMode={session.demoMode}
@@ -355,6 +362,7 @@ export const App = () => {
           <Route path={EVERNOTE_MIGRATION_PATH} element={<EvernoteMigrationRoute />} />
           <Route path="/" element={<AuthenticatedWorkspace />} />
           <Route path="/settings" element={<AuthenticatedWorkspace />} />
+          <Route path="/oauth/authorize" element={<AuthenticatedWorkspace oauthAuthorize />} />
           <Route path="/notebooks/:notebookId/site" element={<AuthenticatedWorkspace siteManagement />} />
           <Route path="/plugins" element={<AuthenticatedWorkspace />} />
           <Route path="/plugins/:pluginId" element={<AuthenticatedWorkspace />} />

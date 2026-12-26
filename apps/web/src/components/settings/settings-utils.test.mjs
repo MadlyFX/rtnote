@@ -2,13 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   ALL_TOKEN_SCOPES,
   buildMcpRemoteConfig,
+  buildNotebookTreeRows,
   RTNOTE_SERVER_URL_PLACEHOLDER,
   getRTNoteBaseUrl,
   getMcpRemoteServerUrl,
   createDefaultTokenName,
+  createNotebookGrantDraft,
   DEFAULT_TOKEN_ACCESS_LEVEL,
   getStoredTokenAccessLevel,
+  getTokenNotebookNames,
   getTokenScopesForAccessLevel,
+  notebookGrantChanges,
 } from "./settings-utils.ts";
 
 const READ_ONLY_SCOPES = [
@@ -49,6 +53,70 @@ describe("API token access levels", () => {
       "read:tags",
       "write:tags",
     ])).toBe("full");
+  });
+});
+
+describe("tokens limited to notebooks", () => {
+  const live = new Set(["nb_a", "nb_b", "nb_c"]);
+  const changes = (ids, level, draft) => notebookGrantChanges(ids, level, draft, live);
+
+  test("a limited token is shown as limited, whatever its scopes", () => {
+    expect(getStoredTokenAccessLevel(ALL_TOKEN_SCOPES, ALL_TOKEN_SCOPES, [])).toBe("custom");
+    expect(getStoredTokenAccessLevel(READ_ONLY_SCOPES, ALL_TOKEN_SCOPES, ["nb_a"])).toBe("custom");
+    expect(getStoredTokenAccessLevel(ALL_TOKEN_SCOPES, ALL_TOKEN_SCOPES, null)).toBe("full");
+    expect(getStoredTokenAccessLevel(READ_ONLY_SCOPES, ALL_TOKEN_SCOPES, null)).toBe("read-only");
+  });
+
+  test("an untouched draft changes nothing, so a rename cannot restore removed access", () => {
+    for (const [ids, level] of [[["nb_a", "nb_b"], "write"], [["nb_deleted"], "read"], [[], "read"]]) {
+      expect(changes(ids, level, createNotebookGrantDraft(ids, level))).toEqual({});
+    }
+    expect(changes(["nb_a", "nb_b"], "read", { notebookIds: ["nb_b", "nb_a"], level: "read" })).toEqual({});
+  });
+
+  test("reports notebook and level changes separately", () => {
+    expect(changes(["nb_a"], "write", { notebookIds: ["nb_a", "nb_b"], level: "write" })).toEqual({ notebookIds: ["nb_a", "nb_b"] });
+    expect(changes(["nb_a", "nb_b"], "write", { notebookIds: ["nb_a", "nb_c"], level: "write" })).toEqual({ notebookIds: ["nb_a", "nb_c"] });
+    expect(changes(["nb_a"], "write", { notebookIds: ["nb_a"], level: "read" })).toEqual({ notebookAccessLevel: "read" });
+  });
+
+  test("limiting an unlimited token sends both fields", () => {
+    expect(changes(null, "read", { notebookIds: ["nb_a"], level: "read" })).toEqual({ notebookIds: ["nb_a"], notebookAccessLevel: "read" });
+  });
+
+  test("drops deleted notebooks when the list changes, because the server rejects them", () => {
+    expect(changes(["nb_deleted"], "read", { notebookIds: ["nb_deleted", "nb_a"], level: "read" })).toEqual({ notebookIds: ["nb_a"] });
+  });
+});
+
+describe("notebook tree rows and whitelist summary", () => {
+  const notebook = (id, parentId = null) => ({ id, parentId, name: `Name-${id}` });
+
+  test("flattens parents before children with correct depth", () => {
+    const rows = buildNotebookTreeRows([
+      notebook("child", "root"),
+      notebook("root"),
+      notebook("grandchild", "child"),
+      notebook("other"),
+    ]);
+    expect(rows.map(({ notebook, depth }) => [notebook.id, depth])).toEqual([
+      ["root", 0],
+      ["child", 1],
+      ["grandchild", 2],
+      ["other", 0],
+    ]);
+  });
+
+  test("treats a child whose parent is missing as a root", () => {
+    const rows = buildNotebookTreeRows([notebook("orphan", "gone")]);
+    expect(rows.map(({ notebook, depth }) => [notebook.id, depth])).toEqual([["orphan", 0]]);
+  });
+
+  test("names the live notebooks of a limited token", () => {
+    const byId = new Map([["nb_a", notebook("nb_a")]]);
+    expect(getTokenNotebookNames(["nb_a", "nb_deleted"], byId)).toEqual(["Name-nb_a"]);
+    expect(getTokenNotebookNames([], byId)).toEqual([]);
+    expect(getTokenNotebookNames(null, byId)).toEqual([]);
   });
 });
 

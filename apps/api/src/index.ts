@@ -78,6 +78,7 @@ import { registerTagRoutes } from "./tag-routes";
 import { registerTemplateRoutes } from "./template-routes";
 import { registerAuthRoutes } from "./auth-routes";
 import { registerApiTokenRoutes } from "./api-token-routes";
+import { isPublicOAuthPath, registerMcpOAuthRoutes } from "./mcp-oauth-routes";
 import { registerObjectStorageRoutes } from "./object-storage-routes";
 import { registerPluginCapabilityRoutes } from "./plugin-capability-routes";
 import { registerTranscriptionRoutes } from "./transcription-routes";
@@ -173,6 +174,11 @@ const applyApiCors = (allowHeaders: string[], allowMethods: string[]) => {
     credentials: true,
   });
   return async (c: AppContext, next: () => Promise<void>) => {
+    // Clients on other sites may call these. They set their own CORS headers.
+    if (isPublicOAuthPath(c.req.path)) {
+      await next();
+      return;
+    }
     if (c.req.method === "OPTIONS") {
       return preflight(c, next);
     }
@@ -325,7 +331,7 @@ registerUserRoutes(app, {
 });
 
 app.use("/api/v1/*", async (c, next) => {
-  if (c.req.path.startsWith("/api/v1/auth/")) {
+  if (c.req.path.startsWith("/api/v1/auth/") || isPublicOAuthPath(c.req.path)) {
     await next();
     return;
   }
@@ -396,6 +402,10 @@ registerPluginCapabilityRoutes(app, { isDemoMode: (...args) => isDemoMode(...arg
 
 registerApiTokenRoutes(app, {
   sha256: (...args) => sha256(...args),
+});
+registerMcpOAuthRoutes(app, {
+  sha256: (...args) => sha256(...args),
+  isDemoMode: (...args) => isDemoMode(...args),
 });
 registerNotebookRoutes(app, async (env) => {
   if (isDemoMode(env)) await ensureDemoSeed(env);
@@ -517,6 +527,9 @@ export const fetchRTNoteApp = async (
 
     return app.fetch(request, runtimeEnv, ctx);
 };
+
+/** Every route the application registers, for checks that must cover all of them. */
+export const getRegisteredRoutes = () => app.routes.map(({ method, path }) => ({ method, path }));
 
 const worker = {
   async fetch(request: Request, env: WorkerBindings, ctx: ExecutionContext) {

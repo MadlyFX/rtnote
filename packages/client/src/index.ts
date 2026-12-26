@@ -4,9 +4,14 @@ import type { BrandAsset, BrandingOverview, BrandingSettings, MemoListScope, Not
 import { createPluginCapabilities } from './plugin-capabilities';
 import type {
   ApiToken,
+  TokenNotebookAccessLevel,
   AuthSession,
+  ListMcpOAuthGrantsResponse,
   LoginInput,
   LoginMfaInput,
+  McpOAuthAuthorizeInput,
+  McpOAuthAuthorizeResponse,
+  McpOAuthClientMetadata,
   MfaChallenge,
   TotpBatchConfirmInput,
   TotpConfirmResponse,
@@ -150,6 +155,10 @@ export type ListTagsResponse = {
 export type ListApiTokensResponse = {
   apiTokens: ApiToken[];
   availableScopes: string[];
+};
+
+export type ApiTokenUpdateResponse = {
+  apiToken: ApiToken;
 };
 
 export type InstanceStorageUsageResponse = {
@@ -985,14 +994,52 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
 
     listApiTokens: () => request<ListApiTokensResponse>("/api/v1/api-tokens"),
 
-    createApiToken: (payload: { name: string; scopes: string[]; expiresAt?: string | null }) =>
+    createApiToken: (payload: { name: string; scopes: string[]; expiresAt?: string | null; notebookIds?: string[] | null; notebookAccessLevel?: TokenNotebookAccessLevel }) =>
       request<CreatedApiToken>("/api/v1/api-tokens", {
         method: "POST",
         body: JSON.stringify(payload),
       }),
 
+    updateApiToken: (tokenId: string, payload: { name?: string; scopes?: string[]; expiresAt?: string | null; notebookIds?: string[] | null; notebookAccessLevel?: TokenNotebookAccessLevel }) =>
+      request<ApiTokenUpdateResponse>(`/api/v1/api-tokens/${encodeURIComponent(tokenId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+
     revokeApiToken: (tokenId: string) =>
       request<{ ok: true }>(`/api/v1/api-tokens/${encodeURIComponent(tokenId)}`, {
+        method: "DELETE",
+      }),
+
+    getMcpOAuthClientMetadata: (params: {
+      clientId: string;
+      redirectUri: string;
+      codeChallenge: string;
+      codeChallengeMethod: string;
+      resource?: string | null;
+      scope?: string | null;
+    }) => {
+      const search = new URLSearchParams({
+        client_id: params.clientId,
+        redirect_uri: params.redirectUri,
+        code_challenge: params.codeChallenge,
+        code_challenge_method: params.codeChallengeMethod,
+      });
+      if (params.resource) search.set("resource", params.resource);
+      if (params.scope) search.set("scope", params.scope);
+      return request<McpOAuthClientMetadata>(`/api/v1/oauth/client-metadata?${search.toString()}`);
+    },
+
+    submitMcpOAuthAuthorize: (payload: McpOAuthAuthorizeInput) =>
+      request<McpOAuthAuthorizeResponse>("/api/v1/oauth/authorize", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+
+    listMcpOAuthGrants: () => request<ListMcpOAuthGrantsResponse>("/api/v1/oauth/grants"),
+
+    revokeMcpOAuthGrant: (grantId: string) =>
+      request<{ ok: true }>(`/api/v1/oauth/grants/${encodeURIComponent(grantId)}`, {
         method: "DELETE",
       }),
 
