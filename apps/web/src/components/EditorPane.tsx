@@ -54,7 +54,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { EditorToolbar } from "./EditorToolbar";
-import { EditorOutline } from "./EditorOutline";
+import { EditorOutline, EditorOutlineDrawer } from "./EditorOutline";
 import { EditorMagazineHeader } from "./editor/EditorMagazineHeader";
 import {
   createEditorInstanceMemoIdentity,
@@ -3807,6 +3807,10 @@ const RichEditorPane = ({
     && !useMobilePlainTextEditor
     && !useMarkdownSourceEditor
     && !phonePreviewOpen;
+  const showCompactDocumentOutline = !showDocumentOutline
+    && !useMobilePlainTextEditor
+    && !useMarkdownSourceEditor
+    && !phonePreviewOpen;
   const outlineReservesSpace = showDocumentOutline && !editorOutlineCollapsed;
   const compactEditorReadingGutter = shouldCompactEditorReadingGutter({
     desktopColumn: isDesktopColumn,
@@ -4068,6 +4072,15 @@ const RichEditorPane = ({
             </div>
             <MemoEditorToolbarDivider className="mx-0.5 hidden h-4 sm:block" />
             <div className="flex items-center gap-0.5">
+            {showCompactDocumentOutline && memo && hydratedEditorMemoId === memo.id && (
+              <EditorOutlineDrawer
+                key={`drawer-${memo.id}`}
+                memoId={memo.id}
+                editingMemoIdRef={editingMemoIdRef}
+                editor={editor}
+                scrollContainer={editorScrollContainer}
+              />
+            )}
             <MemoEditorFocusModeButton
               desktopFocusMode={desktopFocusMode}
               onToggleDesktopFocusMode={onToggleDesktopFocusMode}

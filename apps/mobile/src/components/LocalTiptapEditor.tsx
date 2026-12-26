@@ -90,6 +90,11 @@ import {
   createMobileNoteSearchHighlightPlugin,
   getMobileNoteSearchMatches,
 } from "../lib/mobile-note-search";
+import {
+  areMobileOutlineItemsEqual,
+  findActiveMobileOutlineItem,
+  type MobileOutlineItem,
+} from "../lib/mobile-outline";
 import { planMobileNoteImageRender } from "../lib/mobile-note-image-export";
 import { toProtectedResourceLoadPath } from "../lib/mobile-protected-resources";
 import { completePendingVoiceMemo, findVoiceMemoMimeType, parseVoiceMemoAttrsJson } from "../lib/mobile-voice-memo-editor";
@@ -116,6 +121,7 @@ export interface LocalTiptapEditorRef extends DOMImperativeFactory {
   focusEnd: () => void;
   replaceAll: (query: DOMValue, replacement: DOMValue) => void;
   search: (query: DOMValue, index: DOMValue) => void;
+  scrollToHeading: (pos: DOMValue) => void;
   exportImage: (requestJson: DOMValue) => void;
 }
 
@@ -127,6 +133,7 @@ type LocalTiptapEditorSharedProps = {
   onResourcePress?: (targetJson: string) => Promise<void>;
   onReady?: (startupMs: number) => Promise<void>;
   onSearchResult?: (count: number, index: number, query: string) => Promise<void>;
+  onOutlineChange?: (payloadJson: string) => Promise<void>;
   onReaderScroll?: (collapsed: boolean) => Promise<void>;
   onImageExportEvent?: (payloadJson: string) => Promise<void>;
   ref: Ref<LocalTiptapEditorRef>;
@@ -578,11 +585,15 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
   const editorInstanceRef = useRef<Editor | null>(null);
   const onReadyRef = useRef(props.onReady ?? (async () => undefined));
   const onSearchResultRef = useRef(props.onSearchResult ?? ignoreSearchResult);
+  const onOutlineChangeRef = useRef(props.onOutlineChange);
   const onReaderScrollRef = useRef(props.onReaderScroll);
   const onImageExportEventRef = useRef(props.onImageExportEvent);
   const searchStateRef = useRef({ activeIndex: -1, query: "" });
   const [formatPanelOpen, setFormatPanelOpen] = useState(false);
   const formatPanelRef = useRef<MobileFormatPanel | null>(null);
+  const outlineItemsRef = useRef<MobileOutlineItem[]>([]);
+  const outlineActivePosRef = useRef<number | null>(null);
+  const outlineScrollPausedUntilRef = useRef(0);
 
   onChangeRef.current = props.mode === "viewer" ? undefined : props.onChange;
   onLoadResourceRef.current = props.onLoadResource;
@@ -594,6 +605,7 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
   onLoadVoiceMemoAudioRef.current = props.onLoadVoiceMemoAudio;
   onReadyRef.current = props.onReady ?? (async () => undefined);
   onSearchResultRef.current = props.onSearchResult ?? ignoreSearchResult;
+  onOutlineChangeRef.current = props.onOutlineChange;
   onReaderScrollRef.current = props.onReaderScroll;
   onImageExportEventRef.current = props.onImageExportEvent;
   const protectedImageExtension = useMemo(
@@ -781,6 +793,57 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
       }
     }
     void onSearchResultRef.current(matches.length, index, normalizedQuery);
+  }, [editor]);
+
+  const scrollToHeading = useCallback((posValue: DOMValue) => {
+    if (!editor || editor.isDestroyed) {
+      return;
+    }
+    const pos = typeof posValue === "number" ? posValue : Number(posValue);
+    if (!Number.isFinite(pos) || pos < 0) {
+      return;
+    }
+
+    const resolveHeadingEl = (): HTMLElement | null => {
+      const domNode = editor.view.nodeDOM(pos);
+      if (domNode instanceof HTMLElement) return domNode;
+      try {
+        const domAtPos = editor.view.domAtPos(pos);
+        if (domAtPos.node instanceof HTMLElement) return domAtPos.node;
+        if (domAtPos.node.parentElement instanceof HTMLElement) return domAtPos.node.parentElement;
+      } catch {
+        // ignore DOM resolution errors
+      }
+      return null;
+    };
+
+    const headingEl = resolveHeadingEl();
+    if (!headingEl) return;
+
+    for (let parent = headingEl.parentElement; parent; parent = parent.parentElement) {
+      if (parent.matches('[data-type="details"]:not(.is-open)')) {
+        parent.querySelector<HTMLButtonElement>(":scope > button")?.click();
+      }
+    }
+
+    outlineScrollPausedUntilRef.current = Date.now() + 800;
+    outlineActivePosRef.current = pos;
+    void onOutlineChangeRef.current?.(JSON.stringify({ items: outlineItemsRef.current, activePos: pos }));
+
+    window.requestAnimationFrame(() => {
+      if (editor.isDestroyed) return;
+      const targetEl = headingEl.isConnected ? headingEl : resolveHeadingEl();
+      if (!targetEl) return;
+      const scrollContainer = document.querySelector<HTMLElement>(".rtnote-editor-scroll") ?? getEditorScrollContainer(editor);
+      if (scrollContainer) {
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const headingRect = targetEl.getBoundingClientRect();
+        const targetTop = Math.max(0, scrollContainer.scrollTop + headingRect.top - containerRect.top - 16);
+        scrollContainer.scrollTo({ top: targetTop, behavior: "smooth" });
+      } else {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
   }, [editor]);
 
   const replaceAll = useCallback((query: DOMValue, replacement: DOMValue) => {
@@ -1156,9 +1219,10 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
       renameResource,
       replaceAll,
       search,
+      scrollToHeading,
       exportImage,
     }),
-    [appendAttachment, beginImageUpload, cancelImageUpload, completeImageUpload, completeVoiceMemo, finishImageBatch, editor, exportImage, flush, insertVoiceMemo, isViewer, removeResource, renameResource, replaceAll, search, setContent]
+    [appendAttachment, beginImageUpload, cancelImageUpload, completeImageUpload, completeVoiceMemo, finishImageBatch, editor, exportImage, flush, insertVoiceMemo, isViewer, removeResource, renameResource, replaceAll, scrollToHeading, search, setContent]
   );
 
   useEffect(() => {
@@ -1322,6 +1386,100 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
       setFormatPanelOpen(false);
     };
   }, [editor, isViewer, props.locale, props.theme]);
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !isViewer || visualDiagram) {
+      if (outlineItemsRef.current.length > 0 || outlineActivePosRef.current !== null) {
+        outlineItemsRef.current = [];
+        outlineActivePosRef.current = null;
+        void onOutlineChangeRef.current?.(JSON.stringify({ items: [], activePos: null }));
+      }
+      return;
+    }
+
+    const collectItems = (): MobileOutlineItem[] => {
+      const next: MobileOutlineItem[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name !== "heading") return;
+        const text = node.textContent.trim();
+        if (!text) return;
+        next.push({ level: Number(node.attrs.level) || 1, pos, text });
+      });
+      return next;
+    };
+
+    const scrollContainer = document.querySelector<HTMLElement>(".rtnote-editor-scroll") ?? getEditorScrollContainer(editor);
+    let headingElements: Array<HTMLElement | null> = [];
+    let frameId: number | null = null;
+
+    const computeActivePos = (items: readonly MobileOutlineItem[]): number | null => {
+      if (items.length === 0) return null;
+      if (!scrollContainer) return items[0]?.pos ?? null;
+      const threshold = scrollContainer.getBoundingClientRect().top + 96;
+      const active = findActiveMobileOutlineItem(
+        items,
+        (item, index) => {
+          let element = headingElements[index];
+          if (!element || !element.isConnected) {
+            const domNode = editor.view.nodeDOM(item.pos);
+            element = domNode instanceof HTMLElement ? domNode : null;
+            headingElements[index] = element;
+          }
+          if (!element || element.getClientRects().length === 0) return null;
+          return element.getBoundingClientRect().top;
+        },
+        threshold,
+      );
+      return active?.pos ?? items[0]?.pos ?? null;
+    };
+
+    const syncOutline = (forceEmit = false) => {
+      if (editor.isDestroyed) return;
+      const nextItems = collectItems();
+      const itemsChanged = !areMobileOutlineItemsEqual(outlineItemsRef.current, nextItems);
+      if (itemsChanged) {
+        outlineItemsRef.current = nextItems;
+        headingElements = Array.from({ length: nextItems.length }, () => null);
+      }
+      const nextActivePos = Date.now() < outlineScrollPausedUntilRef.current && !itemsChanged
+        ? outlineActivePosRef.current
+        : computeActivePos(nextItems);
+      const activeChanged = outlineActivePosRef.current !== nextActivePos;
+      if (itemsChanged || activeChanged || forceEmit) {
+        outlineActivePosRef.current = nextActivePos;
+        void onOutlineChangeRef.current?.(JSON.stringify({ items: nextItems, activePos: nextActivePos }));
+      }
+    };
+
+    const handleScroll = () => {
+      if (frameId !== null) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        if (editor.isDestroyed || Date.now() < outlineScrollPausedUntilRef.current) return;
+        const items = outlineItemsRef.current;
+        if (items.length === 0) return;
+        const nextActivePos = computeActivePos(items);
+        if (nextActivePos !== outlineActivePosRef.current) {
+          outlineActivePosRef.current = nextActivePos;
+          void onOutlineChangeRef.current?.(JSON.stringify({ items, activePos: nextActivePos }));
+        }
+      });
+    };
+
+    // Native content pushes suppress `update`, so follow document changes instead.
+    const handleTransaction = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (transaction.docChanged) syncOutline(false);
+    };
+    syncOutline(true);
+    editor.on("transaction", handleTransaction);
+    scrollContainer?.addEventListener("scroll", handleScroll, { passive: true });
+
+    return () => {
+      editor.off("transaction", handleTransaction);
+      scrollContainer?.removeEventListener("scroll", handleScroll);
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+    };
+  }, [editor, isViewer, visualDiagram]);
 
   const toolbarState = useEditorState({
     editor,
