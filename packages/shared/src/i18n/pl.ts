@@ -3097,6 +3097,10 @@ export const pl = {
       "legacy-custom": {
         label: "Starszy dostęp niestandardowy",
       },
+      custom: {
+        label: "Wybrane notatniki",
+        description: "Dostęp tylko do notatników wybranych poniżej i całej ich zawartości.",
+      },
     },
     loadingTokens: "Wczytywanie tokenów...",
     emptyTokens: "Brak tokenów API",
@@ -3107,6 +3111,27 @@ export const pl = {
     legacyTokenCannotCopy: "Nie można skopiować starego tokenu",
     legacyConfigCannotCopy: "Nie można skopiować konfiguracji MCP dla starych tokenów",
     deleteToken: "Usuń token",
+    editToken: "Edytuj token",
+    editTokenTitle: "Edytuj token „{{name}}”",
+    notebookAccessHint: "Wybrane notatniki: {{count}}",
+    notebookAccessEmpty: "Nie ma jeszcze notatników.",
+    notebookAccessSummary: "Notatniki: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Brak notatników (brak dostępu)",
+    notebookBulkSelect: "Zaznacz wszystkie",
+    notebookBulkClear: "Wyczyść",
+    notebookInherited: "zawarty",
+    notebookAccessLevelTitle: "Co może token",
+    notebookAccessLevelDescription: "Dotyczy wszystkich wybranych notatników. Pozostałe, także nowe, są niewidoczne dla tego tokenu.",
+    notebookAccessLevel: {
+      read: {
+        label: "Tylko odczyt",
+        description: "Odczyt notatek i załączników w wybranych notatnikach.",
+      },
+      write: {
+        label: "Odczyt i zapis",
+        description: "Odczyt, tworzenie, edycja i usuwanie notatek w wybranych notatnikach.",
+      },
+    },
     description: "Zezwól Web Clipperowi, usługom MCP i agentom AI na dostęp do Twoich notatek.",
     namePlaceholder: "Nazwa tokenu (np. Chrome Clipper lub Claude Desktop)",
     createToken: "Utwórz token",

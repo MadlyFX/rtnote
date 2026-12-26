@@ -3233,7 +3233,11 @@ export const de = {
       },
       "legacy-custom": {
         "label": "Benutzerdefinierter Alt-Zugriff"
-      }
+      },
+      custom: {
+        label: "Ausgewählte Notizbücher",
+        description: "Nur Zugriff auf die unten gewählten Notizbücher und alles darin.",
+      },
     },
     "loadingTokens": "Tokens werden geladen...",
     "emptyTokens": "Keine API-Tokens",
@@ -3244,6 +3248,27 @@ export const de = {
     "legacyTokenCannotCopy": "Altes Token kann nicht kopiert werden",
     "legacyConfigCannotCopy": "MCP-Konfiguration kann für alte Tokens nicht kopiert werden",
     "deleteToken": "Token löschen",
+    editToken: "Token bearbeiten",
+    editTokenTitle: "Token „{{name}}“ bearbeiten",
+    notebookAccessHint: "Ausgewählte Notizbücher: {{count}}",
+    notebookAccessEmpty: "Noch keine Notizbücher.",
+    notebookAccessSummary: "Notizbücher: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Keine Notizbücher (kein Zugriff)",
+    notebookBulkSelect: "Alle auswählen",
+    notebookBulkClear: "Auswahl aufheben",
+    notebookInherited: "enthalten",
+    notebookAccessLevelTitle: "Was das Token darf",
+    notebookAccessLevelDescription: "Gilt für alle ausgewählten Notizbücher. Andere Notizbücher, auch neue, bleiben für dieses Token verborgen.",
+    notebookAccessLevel: {
+      read: {
+        label: "Nur lesen",
+        description: "Notizen und Anhänge in den ausgewählten Notizbüchern lesen.",
+      },
+      write: {
+        label: "Lesen und schreiben",
+        description: "Notizen in den ausgewählten Notizbüchern lesen, erstellen, bearbeiten und löschen.",
+      },
+    },
     "description": "Autorisieren Sie Web Clipper, MCP-Dienste und KI-Agenten für den Zugriff auf Ihre Notizen.",
     "namePlaceholder": "Token-Name (z. B. Chrome Clipper oder Claude Desktop)",
     "createToken": "Token erstellen",

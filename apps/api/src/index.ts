@@ -518,6 +518,9 @@ export const fetchRTNoteApp = async (
     return app.fetch(request, runtimeEnv, ctx);
 };
 
+/** Every route the application registers, for checks that must cover all of them. */
+export const getRegisteredRoutes = () => app.routes.map(({ method, path }) => ({ method, path }));
+
 const worker = {
   async fetch(request: Request, env: WorkerBindings, ctx: ExecutionContext) {
     const { pathname } = new URL(request.url);

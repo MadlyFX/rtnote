@@ -3108,6 +3108,10 @@ export const ru = {
       "legacy-custom": {
         label: "Устаревший настраиваемый доступ",
       },
+      custom: {
+        label: "Выбранные блокноты",
+        description: "Доступ только к выбранным ниже блокнотам и всему их содержимому.",
+      },
     },
     loadingTokens: "Загрузка токенов...",
     emptyTokens: "Нет API-токенов",
@@ -3118,6 +3122,27 @@ export const ru = {
     legacyTokenCannotCopy: "Старый токен нельзя скопировать",
     legacyConfigCannotCopy: "Конфигурацию MCP для старых токенов скопировать нельзя",
     deleteToken: "Удалить токен",
+    editToken: "Изменить токен",
+    editTokenTitle: "Изменить токен «{{name}}»",
+    notebookAccessHint: "Выбрано блокнотов: {{count}}",
+    notebookAccessEmpty: "Блокнотов пока нет.",
+    notebookAccessSummary: "Блокноты: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Нет блокнотов (нет доступа)",
+    notebookBulkSelect: "Выбрать все",
+    notebookBulkClear: "Снять выбор",
+    notebookInherited: "включён",
+    notebookAccessLevelTitle: "Что может токен",
+    notebookAccessLevelDescription: "Действует для всех выбранных блокнотов. Остальные блокноты, включая новые, этому токену не видны.",
+    notebookAccessLevel: {
+      read: {
+        label: "Только чтение",
+        description: "Чтение заметок и вложений в выбранных блокнотах.",
+      },
+      write: {
+        label: "Чтение и запись",
+        description: "Чтение, создание, изменение и удаление заметок в выбранных блокнотах.",
+      },
+    },
     description: "Разрешите Web Clipper, сервисам MCP и AI-агентам доступ к вашим заметкам.",
     namePlaceholder: "Имя токена (например, Chrome Clipper или Claude Desktop)",
     createToken: "Создать токен",

@@ -1,6 +1,7 @@
 import type { TiptapDoc } from "./content";
 import type { DiagramKind, DiagramSummaryPreview } from "./diagram";
 import type { TableSummaryPreview } from "./table";
+import type { TokenNotebookAccessLevel } from "./schemas";
 
 export type NoteCreateKind = DiagramKind | "infographic" | "table" | "poster" | "voice-memo";
 
@@ -197,6 +198,10 @@ export type ApiToken = {
   name: string;
   token: string | null;
   scopes: string[];
+  /** Notebooks the token is limited to, with everything inside them. Null = every notebook. */
+  notebookIds: string[] | null;
+  /** Applies to every notebook in notebookIds. */
+  notebookAccessLevel: TokenNotebookAccessLevel;
   lastUsedAt: string | null;
   expiresAt: string | null;
   isRevoked: boolean;

@@ -4,6 +4,7 @@ import type { BrandAsset, BrandingOverview, BrandingSettings, NotebookBranding, 
 import { createPluginCapabilities } from './plugin-capabilities';
 import type {
   ApiToken,
+  TokenNotebookAccessLevel,
   AuthSession,
   LoginInput,
   LoginMfaInput,
@@ -150,6 +151,10 @@ export type ListTagsResponse = {
 export type ListApiTokensResponse = {
   apiTokens: ApiToken[];
   availableScopes: string[];
+};
+
+export type ApiTokenUpdateResponse = {
+  apiToken: ApiToken;
 };
 
 export type InstanceStorageUsageResponse = {
@@ -985,9 +990,15 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
 
     listApiTokens: () => request<ListApiTokensResponse>("/api/v1/api-tokens"),
 
-    createApiToken: (payload: { name: string; scopes: string[]; expiresAt?: string | null }) =>
+    createApiToken: (payload: { name: string; scopes: string[]; expiresAt?: string | null; notebookIds?: string[] | null; notebookAccessLevel?: TokenNotebookAccessLevel }) =>
       request<CreatedApiToken>("/api/v1/api-tokens", {
         method: "POST",
+        body: JSON.stringify(payload),
+      }),
+
+    updateApiToken: (tokenId: string, payload: { name?: string; scopes?: string[]; expiresAt?: string | null; notebookIds?: string[] | null; notebookAccessLevel?: TokenNotebookAccessLevel }) =>
+      request<ApiTokenUpdateResponse>(`/api/v1/api-tokens/${encodeURIComponent(tokenId)}`, {
+        method: "PATCH",
         body: JSON.stringify(payload),
       }),
 

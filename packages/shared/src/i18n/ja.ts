@@ -3097,6 +3097,10 @@ export const ja = {
       "legacy-custom": {
         label: "旧版のカスタムアクセス",
       },
+      custom: {
+        label: "選択したノートブック",
+        description: "下で選んだノートブックとその中身だけにアクセスできます。",
+      },
     },
     loadingTokens: "トークンを読み込み中...",
     emptyTokens: "API トークンはありません",
@@ -3107,6 +3111,27 @@ export const ja = {
     legacyTokenCannotCopy: "古いトークンはコピーできません",
     legacyConfigCannotCopy: "古いトークンでは MCP 設定をコピーできません",
     deleteToken: "トークンを削除",
+    editToken: "トークンを編集",
+    editTokenTitle: "トークン「{{name}}」を編集",
+    notebookAccessHint: "選択中のノートブック：{{count}}",
+    notebookAccessEmpty: "ノートブックはまだありません。",
+    notebookAccessSummary: "ノートブック：{{notebooks}}（{{access}}）",
+    notebookAccessNone: "ノートブックなし（アクセス不可）",
+    notebookBulkSelect: "すべて選択",
+    notebookBulkClear: "選択を解除",
+    notebookInherited: "含まれます",
+    notebookAccessLevelTitle: "このトークンでできること",
+    notebookAccessLevelDescription: "選択したすべてのノートブックに適用されます。それ以外のノートブックは、新しいものも含めてこのトークンには見えません。",
+    notebookAccessLevel: {
+      read: {
+        label: "読み取りのみ",
+        description: "選択したノートブックのノートと添付ファイルを読み取れます。",
+      },
+      write: {
+        label: "読み取りと書き込み",
+        description: "選択したノートブックのノートを読み取り、作成、編集、削除できます。",
+      },
+    },
     description: "Web Clipper、MCP サービス、AI Agent にノートへのアクセスを許可します。",
     namePlaceholder: "トークン名（例：Chrome Clipper または Claude Desktop）",
     createToken: "トークンを作成",

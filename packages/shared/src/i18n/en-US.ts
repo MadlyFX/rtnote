@@ -3087,6 +3087,10 @@ export const enUS = {
       "legacy-custom": {
         label: "Legacy custom access",
       },
+      custom: {
+        label: "Selected notebooks",
+        description: "Reach only the notebooks you choose below, and everything inside them.",
+      },
     },
     loadingTokens: "Loading tokens...",
     emptyTokens: "No API tokens",
@@ -3097,6 +3101,27 @@ export const enUS = {
     legacyTokenCannotCopy: "Old token cannot be copied",
     legacyConfigCannotCopy: "MCP config cannot be copied for old tokens",
     deleteToken: "Delete token",
+    editToken: "Edit token",
+    editTokenTitle: "Edit token “{{name}}”",
+    notebookAccessHint: "Notebooks selected: {{count}}",
+    notebookAccessEmpty: "No notebooks yet.",
+    notebookAccessSummary: "Notebooks: {{notebooks}} ({{access}})",
+    notebookAccessNone: "No notebooks (no access)",
+    notebookBulkSelect: "Select all",
+    notebookBulkClear: "Clear",
+    notebookInherited: "included",
+    notebookAccessLevelTitle: "What the token can do",
+    notebookAccessLevelDescription: "Applies to every selected notebook. Other notebooks, including new ones, stay hidden from this token.",
+    notebookAccessLevel: {
+      read: {
+        label: "Read only",
+        description: "Read notes and attachments in the selected notebooks.",
+      },
+      write: {
+        label: "Read and write",
+        description: "Read, create, edit and delete notes in the selected notebooks.",
+      },
+    },
     description: "Authorize Web Clipper, MCP services, and AI Agents to access your notes.",
     namePlaceholder: "Token name (e.g. Chrome Clipper or Claude Desktop)",
     createToken: "Create Token",

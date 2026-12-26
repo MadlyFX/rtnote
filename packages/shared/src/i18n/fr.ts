@@ -3233,7 +3233,11 @@ export const fr = {
       },
       "legacy-custom": {
         label: "Accès personnalisé hérité"
-      }
+      },
+      custom: {
+        label: "Carnets sélectionnés",
+        description: "Accès limité aux carnets choisis ci-dessous et à tout leur contenu.",
+      },
     },
     loadingTokens: "Chargement des jetons...",
     emptyTokens: "Aucun jeton d'API",
@@ -3244,6 +3248,27 @@ export const fr = {
     legacyTokenCannotCopy: "Impossible de copier l'ancien jeton",
     legacyConfigCannotCopy: "Impossible de copier la configuration MCP pour les anciens jetons",
     deleteToken: "Supprimer le jeton",
+    editToken: "Modifier le token",
+    editTokenTitle: "Modifier le token « {{name}} »",
+    notebookAccessHint: "Carnets sélectionnés : {{count}}",
+    notebookAccessEmpty: "Aucun carnet pour le moment.",
+    notebookAccessSummary: "Carnets : {{notebooks}} ({{access}})",
+    notebookAccessNone: "Aucun carnet (aucun accès)",
+    notebookBulkSelect: "Tout sélectionner",
+    notebookBulkClear: "Effacer la sélection",
+    notebookInherited: "inclus",
+    notebookAccessLevelTitle: "Ce que le token peut faire",
+    notebookAccessLevelDescription: "S'applique à tous les carnets sélectionnés. Les autres carnets, y compris les nouveaux, restent invisibles pour ce token.",
+    notebookAccessLevel: {
+      read: {
+        label: "Lecture seule",
+        description: "Lire les notes et pièces jointes des carnets sélectionnés.",
+      },
+      write: {
+        label: "Lecture et écriture",
+        description: "Lire, créer, modifier et supprimer des notes dans les carnets sélectionnés.",
+      },
+    },
     description: "Autorisez le Web Clipper, les services MCP et les agents IA à accéder à vos notes.",
     namePlaceholder: "Nom du jeton (par ex. Chrome Clipper ou Claude Desktop)",
     createToken: "Créer un jeton",

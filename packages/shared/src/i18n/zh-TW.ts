@@ -3107,6 +3107,10 @@ export const zhTW = {
       "legacy-custom": {
         label: "舊版自定義許可權",
       },
+      custom: {
+        label: "選定的筆記本",
+        description: "只能存取下方選定的筆記本及其中的所有內容。",
+      },
     },
     loadingTokens: "正在載入 Token 列表...",
     emptyTokens: "暫無 API Token",
@@ -3117,6 +3121,27 @@ export const zhTW = {
     legacyTokenCannotCopy: "舊 Token 無法複製",
     legacyConfigCannotCopy: "舊 Token 無法複製 MCP 配置",
     deleteToken: "刪除 Token",
+    editToken: "編輯 Token",
+    editTokenTitle: "編輯 Token「{{name}}」",
+    notebookAccessHint: "已選筆記本：{{count}}",
+    notebookAccessEmpty: "還沒有筆記本。",
+    notebookAccessSummary: "筆記本：{{notebooks}}（{{access}}）",
+    notebookAccessNone: "無筆記本（無存取權限）",
+    notebookBulkSelect: "全選",
+    notebookBulkClear: "清除",
+    notebookInherited: "已包含",
+    notebookAccessLevelTitle: "此 Token 可以做什麼",
+    notebookAccessLevelDescription: "適用於所有選定的筆記本。其他筆記本（包括新增的）對此 Token 不可見。",
+    notebookAccessLevel: {
+      read: {
+        label: "唯讀",
+        description: "讀取選定筆記本中的筆記和附件。",
+      },
+      write: {
+        label: "讀寫",
+        description: "讀取、新增、編輯和刪除選定筆記本中的筆記。",
+      },
+    },
     description: "授權網頁剪藏外掛、MCP 服務及 AI Agent 訪問你的筆記。",
     namePlaceholder: "Token 名稱（如 Chrome 剪藏或 Claude Desktop）",
     createToken: "建立 Token",

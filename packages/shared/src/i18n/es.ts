@@ -3233,7 +3233,11 @@ export const es = {
       },
       "legacy-custom": {
         "label": "Acceso personalizado heredado"
-      }
+      },
+      custom: {
+        label: "Cuadernos seleccionados",
+        description: "Accede solo a los cuadernos que elijas abajo y a todo su contenido.",
+      },
     },
     "loadingTokens": "Cargando tokens...",
     "emptyTokens": "No hay tokens de API",
@@ -3244,6 +3248,27 @@ export const es = {
     "legacyTokenCannotCopy": "No se puede copiar el token antiguo",
     "legacyConfigCannotCopy": "No se puede copiar la configuración de MCP para tokens antiguos",
     "deleteToken": "Eliminar token",
+    editToken: "Editar token",
+    editTokenTitle: "Editar token «{{name}}»",
+    notebookAccessHint: "Cuadernos seleccionados: {{count}}",
+    notebookAccessEmpty: "Aún no hay cuadernos.",
+    notebookAccessSummary: "Cuadernos: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Ningún cuaderno (sin acceso)",
+    notebookBulkSelect: "Seleccionar todo",
+    notebookBulkClear: "Borrar selección",
+    notebookInherited: "incluido",
+    notebookAccessLevelTitle: "Qué puede hacer el token",
+    notebookAccessLevelDescription: "Se aplica a todos los cuadernos seleccionados. Los demás, incluidos los nuevos, quedan ocultos para este token.",
+    notebookAccessLevel: {
+      read: {
+        label: "Solo lectura",
+        description: "Leer notas y archivos adjuntos de los cuadernos seleccionados.",
+      },
+      write: {
+        label: "Lectura y escritura",
+        description: "Leer, crear, editar y eliminar notas en los cuadernos seleccionados.",
+      },
+    },
     "description": "Autoriza al Web Clipper, servicios de MCP y agentes de IA a acceder a tus notas.",
     "namePlaceholder": "Nombre del token (p. ej., Chrome Clipper o Claude Desktop)",
     "createToken": "Crear token",

@@ -18,6 +18,7 @@ import type { UserRow } from "./auth-routes";
 import { createId, isoNow, parseJsonArray } from "./entity-utils";
 import { sha256 } from "./hash-utils";
 import { apiError } from "./http-errors";
+import { parseNotebookAccessLevel, parseNotebookIdsJson } from "./token-notebook-access";
 import type { DatabaseAdapter } from "./storage-contract";
 import type { InstanceUserRow } from "./user-routes";
 import { ensureUserWorkspace } from "./workspace-provisioning";
@@ -314,7 +315,7 @@ const authenticateBearerToken = async (c: AppContext, touch: boolean): Promise<A
   }
 
   const row = await c.env.storage.db.prepare(
-    `SELECT id, name, token_hash, token_value, token_value_encrypted, scopes_json, last_used_at, expires_at, is_revoked, created_at, workspace_id
+    `SELECT id, name, token_hash, token_value, token_value_encrypted, scopes_json, notebook_ids_json, notebook_access_level, last_used_at, expires_at, is_revoked, created_at, workspace_id
      FROM api_tokens
      WHERE token_hash = ?
        AND is_revoked = 0
@@ -363,6 +364,8 @@ const authenticateBearerToken = async (c: AppContext, touch: boolean): Promise<A
     workspaceId: row.workspace_id,
     role: "member",
     tokenId: row.id,
+    notebookIds: parseNotebookIdsJson(row.notebook_ids_json),
+    notebookAccessLevel: parseNotebookAccessLevel(row.notebook_access_level),
   };
 };
 
