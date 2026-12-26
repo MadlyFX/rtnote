@@ -227,7 +227,7 @@
 }
 
 .rtnote-print-content a.rtnote-note-link,
-.rtnote-print-content a[href^="#memo="] {
+.rtnote-print-content a:is([href^="#memo="], [href^="/?heading="]) {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;

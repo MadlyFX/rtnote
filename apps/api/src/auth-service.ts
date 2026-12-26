@@ -12,12 +12,14 @@ import {
 } from "./auth-state";
 import { upgradeAuthenticatedApiTokenPlaintext } from "./api-token-encryption";
 import type { ApiTokenRow } from "./api-token-routes";
+import { ACTIVE_MCP_OAUTH_GRANT_SQL, MCP_OAUTH_ACCESS_TOKEN_PREFIX, type McpOAuthGrantRow } from "./mcp-oauth-grants";
 import type { AppContext, AuthContext, Bindings } from "./api-context";
 import { AppError } from "./app-error";
 import type { UserRow } from "./auth-routes";
 import { createId, isoNow, parseJsonArray } from "./entity-utils";
 import { sha256 } from "./hash-utils";
 import { apiError } from "./http-errors";
+import { parseNotebookAccessLevel, parseNotebookIdsJson } from "./token-notebook-access";
 import type { DatabaseAdapter } from "./storage-contract";
 import type { InstanceUserRow } from "./user-routes";
 import { ensureUserWorkspace } from "./workspace-provisioning";
@@ -300,11 +302,68 @@ export const authenticateRequest = async (
   return authenticateSession(c, touch, options);
 };
 
+const authenticateOAuthGrantToken = async (
+  c: AppContext,
+  token: string,
+  touch: boolean,
+): Promise<AuthContext | null> => {
+  const now = isoNow();
+  const row = await c.env.storage.db.prepare(
+    `SELECT g.id, g.workspace_id, g.client_name, g.scopes_json, g.notebook_ids_json, g.notebook_access_level, g.last_used_at
+     FROM mcp_oauth_grants g
+     WHERE g.access_token_hash = ?
+       AND g.access_token_expires_at > ?
+       AND ${ACTIVE_MCP_OAUTH_GRANT_SQL}`,
+  )
+    .bind(await sha256(token), now)
+    .first<Pick<
+      McpOAuthGrantRow,
+      "id" | "workspace_id" | "client_name" | "scopes_json" | "notebook_ids_json" | "notebook_access_level" | "last_used_at"
+    >>();
+
+  if (!row) {
+    return null;
+  }
+
+  const cutoff = new Date(Date.now() - API_TOKEN_LAST_USED_UPDATE_INTERVAL_MS).toISOString();
+  if (touch && (!row.last_used_at || row.last_used_at <= cutoff)) {
+    await bestEffort("mcp oauth last_used_at", () =>
+      c.env.storage.db.prepare(
+        `UPDATE mcp_oauth_grants
+         SET last_used_at = ?
+         WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)`,
+      ).bind(now, row.id, cutoff).run()
+    );
+  }
+
+  return {
+    kind: "agent",
+    actorType: "agent",
+    actorId: row.id,
+    username: row.client_name,
+    displayName: row.client_name,
+    scopes: parseJsonArray(row.scopes_json),
+    workspaceId: row.workspace_id,
+    role: "member",
+    tokenId: row.id,
+    notebookIds: parseNotebookIdsJson(row.notebook_ids_json),
+    notebookAccessLevel: parseNotebookAccessLevel(row.notebook_access_level),
+  };
+};
+
+
 const authenticateBearerToken = async (c: AppContext, touch: boolean): Promise<AuthContext | null> => {
   const token = getBearerToken(c);
 
   if (!token) {
     return null;
+  }
+
+  // The prefix saves other requests a lookup. A session token is random and
+  // could start the same way, so a miss still falls through.
+  if (token.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX)) {
+    const grantAuth = await authenticateOAuthGrantToken(c, token, touch);
+    if (grantAuth) return grantAuth;
   }
 
   const sessionAuth = await authenticateSessionToken(c, token, touch);
@@ -314,7 +373,7 @@ const authenticateBearerToken = async (c: AppContext, touch: boolean): Promise<A
   }
 
   const row = await c.env.storage.db.prepare(
-    `SELECT id, name, token_hash, token_value, token_value_encrypted, scopes_json, last_used_at, expires_at, is_revoked, created_at, workspace_id
+    `SELECT id, name, token_hash, token_value, token_value_encrypted, scopes_json, notebook_ids_json, notebook_access_level, last_used_at, expires_at, is_revoked, created_at, workspace_id
      FROM api_tokens
      WHERE token_hash = ?
        AND is_revoked = 0
@@ -363,6 +422,8 @@ const authenticateBearerToken = async (c: AppContext, touch: boolean): Promise<A
     workspaceId: row.workspace_id,
     role: "member",
     tokenId: row.id,
+    notebookIds: parseNotebookIdsJson(row.notebook_ids_json),
+    notebookAccessLevel: parseNotebookAccessLevel(row.notebook_access_level),
   };
 };
 

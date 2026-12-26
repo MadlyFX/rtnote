@@ -46,7 +46,7 @@ export type AiInsertionTarget = {
 
 export const getNoteLinkFromEventTarget = (target: EventTarget | null) =>
   target instanceof Element
-    ? target.closest<HTMLAnchorElement>('a.rtnote-note-link, a[href^="#memo="]')
+    ? target.closest<HTMLAnchorElement>('a.rtnote-note-link, a[href^="#memo="], a[href^="/?heading="]')
     : null;
 
 /** Any navigable editor link (external or note). Attachment chips have their own menu. */

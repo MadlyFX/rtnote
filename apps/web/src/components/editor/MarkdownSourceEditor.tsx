@@ -32,6 +32,7 @@ import {
 import type { MarkdownThemeName } from "../ThemeProvider";
 import { isPrimaryModifierPressed } from "@/lib/app-helpers";
 import { lightMarkdownHighlightStyles } from "@/lib/markdown-source-highlight";
+import { clipboardTableToMarkdown, getClipboardTableOverFiles } from "@/lib/clipboard-table";
 import { cn } from "@/lib/utils";
 import { editorFontLoadState } from "@/lib/editor-catalog-fonts";
 import { getResourceFilesFromDataTransfer } from "./editor-pane-helpers";
@@ -294,11 +295,31 @@ export const MarkdownSourceEditor = forwardRef<MarkdownSourceEditorRef, Markdown
     }, [searchQuery, searchIndex]);
 
     const handlePasteCapture = useCallback((event: ReactClipboardEvent<HTMLDivElement>) => {
-      if (readOnly || !onPasteFiles) return;
-      const files = getResourceFilesFromDataTransfer(event.clipboardData);
-      if (!files.length) return;
+      if (readOnly) return;
       const view = cmRef.current?.view;
       if (!view) return;
+      const files = getResourceFilesFromDataTransfer(event.clipboardData);
+      const table = clipboardTableToMarkdown(event.clipboardData, files);
+      if (table) {
+        event.preventDefault();
+        event.stopPropagation();
+        const { from, to } = view.state.selection.main;
+        const before = view.state.doc.sliceString(Math.max(0, from - 2), from);
+        const after = view.state.doc.sliceString(to, to + 2);
+        const prefix = !from || before === "\n\n" || (from === 1 && before === "\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+        const suffix = !after || after === "\n\n" ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+        const insert = `${prefix}${table}${suffix}`;
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+          userEvent: "input.paste",
+        });
+        return;
+      }
+      // CodeMirror pastes the text of a single copied cell.
+      if (getClipboardTableOverFiles(event.clipboardData, files) && event.clipboardData.getData("text/plain")) return;
+      if (!onPasteFiles || !files.length) return;
       event.preventDefault();
       event.stopPropagation();
       const selection = view.state.selection.main;

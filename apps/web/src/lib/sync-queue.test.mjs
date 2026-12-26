@@ -430,6 +430,33 @@ test("replays offline appearance edits and explicit resets without dropping fiel
   }
 });
 
+test("sends an offline visibility choice together with a later rename", async () => {
+  const { createLocalNotebook, updateLocalNotebook, getLocalNotebook } = await import("./local-mirror.ts");
+  const scope = createLocalDataScope("https://demo.rtnote.example", "visibility-user");
+  const notebook = { ...await createLocalNotebook(scope, { name: "Journal" }), id: "nb_visibility" };
+  await localDb.notebooks.put({ ...notebook, scope });
+  const original = api.updateNotebook;
+  const previousNavigator = globalThis.navigator;
+  globalThis.navigator = { onLine: true };
+  try {
+    for (const change of [{ hiddenFromAllNotes: true }, { name: "Diary" }]) {
+      await updateLocalNotebook(scope, notebook.id, change);
+      await queueLocalAction(scope, "notebook.update", notebook.id, { notebookId: notebook.id, ...change });
+    }
+    const uploads = [];
+    api.updateNotebook = async (_id, input) => {
+      uploads.push(JSON.parse(JSON.stringify(input)));
+      return { notebook: { ...notebook, ...input } };
+    };
+    expect(await syncQueuedChanges({ scope })).toMatchObject({ synced: 1, failed: 0 });
+    expect(uploads).toEqual([{ name: "Diary", hiddenFromAllNotes: true }]);
+    expect(await getLocalNotebook(scope, notebook.id)).toMatchObject({ name: "Diary", hiddenFromAllNotes: true });
+  } finally {
+    api.updateNotebook = original;
+    globalThis.navigator = previousNavigator;
+  }
+});
+
 test("syncs template.create with null description through the server contract", async () => {
   const previousOnline = globalThis.navigator?.onLine;
   if (globalThis.navigator) Object.defineProperty(globalThis.navigator, "onLine", { configurable: true, value: true });

@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import type { TokenNotebookAccessLevel } from "@rtnote/shared";
 import type { CloudflareStorageBindings } from "./cloudflare-storage-adapter";
 import type { StorageAdapter } from "./storage-contract";
 
@@ -54,6 +55,13 @@ export type AuthContext = {
   role: "owner" | "member";
   sessionId?: string;
   tokenId?: string;
+  /**
+   * Notebooks this API token is limited to. Null for signed-in users and for
+   * tokens that reach every notebook. See `resolveNotebookAccess`.
+   */
+  notebookIds?: string[] | null;
+  /** Applies to every notebook in notebookIds. */
+  notebookAccessLevel?: TokenNotebookAccessLevel;
   /** Recovery-code session that must rebind TOTP before any other access. */
   mfaRestricted?: boolean;
 };

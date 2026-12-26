@@ -27,6 +27,7 @@ import {
   getMemoDisplayTitle,
 } from "@rtnote/shared";
 import { resolveSupportedLocale, type SupportedLocale } from "@rtnote/shared/i18n/locales";
+import { createVideoEmbedExtension, videoEmbedLabels } from "./editor/VideoEmbed";
 import { activateHeadingAnchorClick } from "@/lib/editor-heading-anchor";
 import { applyEditorBodyFontPreference } from "@/lib/editor-body-font";
 import { createRTNoteMathematics } from "@rtnote/shared/mathematics";
@@ -113,6 +114,7 @@ const SharedRichText = ({ content, site = false }: { content: PublicMemoShare["c
       }),
       (site ? SiteCodeBlock : RTNoteCodeBlock).configure({ lowlight: codeBlockLowlight, defaultLanguage: "plaintext" }),
       SharedThemeBlock,
+      createVideoEmbedExtension(() => videoEmbedLabels(t)),
     ],
     content,
     editable: false,

@@ -921,6 +921,10 @@ export const fr = {
     }
   },
   notebookTree: {
+    hideFromAllNotes: "Masquer dans « Toutes les notes »",
+    showInAllNotes: "Afficher dans « Toutes les notes »",
+    visibilitySaveFailed: "Impossible d’enregistrer la visibilité du carnet.",
+    noteSaveFailed: "Impossible d’enregistrer la note ouverte. Enregistrez-la avant de masquer ce carnet.",
     dragNotebook: "Déplacer le carnet « {{name}} »",
     expandCollapse: "Développer/réduire",
     collapse: "Réduire {{name}}",
@@ -1075,6 +1079,15 @@ export const fr = {
     },
     imageCompressionTitle: "Compresser les images des notes",
     imageCompressionAria: "Compresser les images des notes",
+    "startupNotebook": {
+      "title": "Carnet par défaut au démarrage",
+      "all": "Toutes les notes",
+      "last": "Dernier carnet ouvert",
+      "specific": "Carnet spécifique",
+      "chooseNotebook": "Choisir un carnet",
+      "missing": "Ce carnet est indisponible. Toutes les notes seront ouvertes au démarrage.",
+      "saveFailed": "Impossible d’enregistrer le réglage du carnet de démarrage.",
+    },
     showDescendantNotesTitle: "Afficher les notes des sous-carnets",
     showDescendantNotesAria: "Afficher les notes des sous-carnets dans les carnets parents",
     loginItem: {
@@ -2947,6 +2960,14 @@ export const fr = {
     externalLinkEdit: "Modifier le lien",
     externalLinkShortcut: "Insérer un lien (Ctrl/⌘K)"
   },
+  videoEmbed: {
+    load: "Charger la vidéo depuis {{host}}",
+    open: "Regarder sur {{host}}",
+    hint: "Rien n'est chargé depuis {{host}} avant votre choix.",
+    player: "Lecteur vidéo",
+    failed: "Impossible de lire cette vidéo ici. Ouvrez-la avec le lien ci-dessus.",
+    showAsLink: "Afficher comme simple lien",
+  },
   externalLinkDialog: {
     title: "Insérer un lien",
     editTitle: "Modifier le lien",
@@ -2956,6 +2977,9 @@ export const fr = {
     textLabel: "Texte affiché",
     textPlaceholder: "Facultatif — utilise l'URL par défaut",
     apply: "Appliquer",
+    insertCard: "Insérer comme carte",
+    creatingCard: "Création de la carte...",
+    errorCard: "Les cartes nécessitent une adresse web commençant par http:// ou https://.",
     remove: "Supprimer le lien",
     errorEmpty: "Veuillez saisir une URL.",
     errorInvalid: "Saisissez une URL valide, telle que example.com ou https://example.com.",
@@ -3005,7 +3029,14 @@ export const fr = {
     empty: "Aucune note trouvée",
     loading: "Recherche de notes en cours...",
     close: "Fermer le sélecteur de notes",
-    openHint: "Maintenez {{modifier}} et cliquez pour ouvrir le lien. Pour ouvrir les liens d'un simple clic, désactivez cette option dans Profil → Éditeur"
+    openHint: "Maintenez {{modifier}} et cliquez pour ouvrir le lien. Pour ouvrir les liens d'un simple clic, désactivez cette option dans Profil → Éditeur",
+    chooseSection: "Choisir une section",
+    searchSectionPlaceholder: "Filtrer les titres de cette note",
+    wholeNote: "Note entière (début)",
+    loadingHeadings: "Chargement des titres...",
+    noHeadings: "Cette note ne contient aucun titre",
+    emptyHeadings: "Aucun titre correspondant",
+    backToNotes: "Retour aux notes"
   },
   mobileNotebookPicker: {
     title: "Changer de carnet",
@@ -3263,7 +3294,11 @@ export const fr = {
       },
       "legacy-custom": {
         label: "Accès personnalisé hérité"
-      }
+      },
+      custom: {
+        label: "Carnets sélectionnés",
+        description: "Accès limité aux carnets choisis ci-dessous et à tout leur contenu.",
+      },
     },
     loadingTokens: "Chargement des jetons...",
     emptyTokens: "Aucun jeton d'API",
@@ -3274,6 +3309,27 @@ export const fr = {
     legacyTokenCannotCopy: "Impossible de copier l'ancien jeton",
     legacyConfigCannotCopy: "Impossible de copier la configuration MCP pour les anciens jetons",
     deleteToken: "Supprimer le jeton",
+    editToken: "Modifier le token",
+    editTokenTitle: "Modifier le token « {{name}} »",
+    notebookAccessHint: "Carnets sélectionnés : {{count}}",
+    notebookAccessEmpty: "Aucun carnet pour le moment.",
+    notebookAccessSummary: "Carnets : {{notebooks}} ({{access}})",
+    notebookAccessNone: "Aucun carnet (aucun accès)",
+    notebookBulkSelect: "Tout sélectionner",
+    notebookBulkClear: "Effacer la sélection",
+    notebookInherited: "inclus",
+    notebookAccessLevelTitle: "Ce que le token peut faire",
+    notebookAccessLevelDescription: "S'applique à tous les carnets sélectionnés. Les autres carnets, y compris les nouveaux, restent invisibles pour ce token.",
+    notebookAccessLevel: {
+      read: {
+        label: "Lecture seule",
+        description: "Lire les notes et pièces jointes des carnets sélectionnés.",
+      },
+      write: {
+        label: "Lecture et écriture",
+        description: "Lire, créer, modifier et supprimer des notes dans les carnets sélectionnés.",
+      },
+    },
     description: "Autorisez le Web Clipper, les services MCP et les agents IA à accéder à vos notes.",
     namePlaceholder: "Nom du jeton (par ex. Chrome Clipper ou Claude Desktop)",
     createToken: "Créer un jeton",
@@ -3290,7 +3346,35 @@ export const fr = {
       "write:resources": "Gérer les pièces jointes",
       "read:tags": "Lire les étiquettes",
       "write:tags": "Gérer les étiquettes",
-    }
+    },
+    oauthGrants: {
+      title: "Applications connectées",
+      empty: "Aucune application connectée. Celles qui prennent en charge la connexion, comme Claude sur le web, demandent votre accord lorsque vous y ajoutez l'adresse MCP ci-dessus.",
+      loading: "Chargement des applications connectées...",
+      loadFailed: "Impossible de charger les applications connectées.",
+      revoke: "Déconnecter",
+      revokeConfirmTitle: "Déconnecter « {{name}} » ?",
+      revokeConfirmDescription: "Elle perd immédiatement l'accès à vos notes. Vous pourrez la reconnecter depuis l'application.",
+      createdAtLabel: "Connectée {{time}}",
+    },
+    oauthAuthorize: {
+      title: "Connecter une application",
+      subtitle: "{{host}} souhaite utiliser vos notes. Choisissez ce qui est autorisé.",
+      verifying: "Vérification de l'application...",
+      invalidTitle: "Cette demande ne peut pas être approuvée",
+      invalidParams: "Le lien est incomplet. Recommencez depuis l'application que vous voulez connecter.",
+      accountLabel: "Votre compte",
+      clientHostLabel: "Adresse de l'application (vérifiée)",
+      clientNameLabel: "Nom donné par l'application (non vérifié)",
+      redirectUriLabel: "L'accès est envoyé à",
+      deviceNotice: "L'accès est envoyé à un programme sur cet appareil. Continuez uniquement si vous venez de lancer la connexion vous-même.",
+      permissionsTitle: "Ce qui est autorisé",
+      deny: "Refuser",
+      approve: "Autoriser l'accès",
+      redirecting: "Retour à l'application...",
+      returnToWorkspace: "Retour aux notes",
+      errorGeneric: "Impossible de connecter l'application. Réessayez.",
+    },
   },
   advancedPlay: {
     title: "Usages avancés",

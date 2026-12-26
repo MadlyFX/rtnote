@@ -32,6 +32,7 @@ const createFixture = () => {
       ON notebooks(workspace_id)
       WHERE is_deleted = 0 AND slug = 'inbox';
   `);
+  sqlite.exec(readFileSync("migrations/0098_all_notes_hidden_notebooks.sql", "utf8"));
   return { sqlite, db: createSelfHostedStorageAdapter(sqlite, "/tmp/rtnote-notebook-service-test-unused").db };
 };
 

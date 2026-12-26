@@ -921,6 +921,10 @@ export const es = {
     }
   },
   "notebookTree": {
+    "hideFromAllNotes": "Ocultar de «Todas las notas»",
+    "showInAllNotes": "Mostrar en «Todas las notas»",
+    "visibilitySaveFailed": "No se pudo guardar la visibilidad de la libreta.",
+    "noteSaveFailed": "No se pudo guardar la nota abierta. Guárdala antes de ocultar esta libreta.",
     "dragNotebook": "Mover libreta “{{name}}”",
     "expandCollapse": "Expandir/contraer",
     "collapse": "Contraer {{name}}",
@@ -1075,6 +1079,15 @@ export const es = {
     },
     "imageCompressionTitle": "Comprimir imágenes de notas",
     "imageCompressionAria": "Comprimir imágenes de notas",
+    "startupNotebook": {
+      "title": "Cuaderno predeterminado al iniciar",
+      "all": "Todas las notas",
+      "last": "Último cuaderno abierto",
+      "specific": "Cuaderno específico",
+      "chooseNotebook": "Seleccionar un cuaderno",
+      "missing": "Ese cuaderno no está disponible. Al iniciar se abrirán todas las notas.",
+      "saveFailed": "No se pudo guardar la configuración del cuaderno de inicio.",
+    },
     "showDescendantNotesTitle": "Mostrar notas de subcuadernos",
     "showDescendantNotesAria": "Mostrar notas de subcuadernos en los cuadernos superiores",
     "loginItem": {
@@ -2947,6 +2960,14 @@ export const es = {
     "externalLinkEdit": "Editar enlace",
     "externalLinkShortcut": "Insertar enlace (Ctrl/⌘K)"
   },
+  "videoEmbed": {
+    "load": "Cargar vídeo de {{host}}",
+    "open": "Ver en {{host}}",
+    "hint": "No se carga nada de {{host}} hasta que lo elijas.",
+    "player": "Reproductor de vídeo",
+    "failed": "No se pudo reproducir este vídeo aquí. Ábrelo con el enlace de arriba.",
+    "showAsLink": "Mostrar como enlace normal"
+  },
   "externalLinkDialog": {
     "title": "Insertar enlace",
     "editTitle": "Editar enlace",
@@ -2956,6 +2977,9 @@ export const es = {
     "textLabel": "Texto para mostrar",
     "textPlaceholder": "Opcional: por defecto se usará la URL",
     "apply": "Aplicar",
+    "insertCard": "Insertar como tarjeta",
+    "creatingCard": "Creando tarjeta...",
+    "errorCard": "Las tarjetas necesitan una dirección web que empiece por http:// o https://.",
     "remove": "Eliminar enlace",
     "errorEmpty": "Introduce una URL.",
     "errorInvalid": "Introduce una URL válida, como ejemplo.com o https://ejemplo.com.",
@@ -3005,7 +3029,14 @@ export const es = {
     "empty": "No se encontraron notas",
     "loading": "Buscando notas...",
     "close": "Cerrar selector de notas",
-    "openHint": "Mantén presionado {{modifier}} y haz clic para abrir el enlace. Para abrir enlaces con un solo clic, desactiva esta opción en Perfil → Editor"
+    "openHint": "Mantén presionado {{modifier}} y haz clic para abrir el enlace. Para abrir enlaces con un solo clic, desactiva esta opción en Perfil → Editor",
+    "chooseSection": "Elegir sección",
+    "searchSectionPlaceholder": "Filtrar encabezados de esta nota",
+    "wholeNote": "Nota completa (inicio)",
+    "loadingHeadings": "Cargando encabezados...",
+    "noHeadings": "Esta nota aún no tiene encabezados",
+    "emptyHeadings": "No hay encabezados coincidentes",
+    "backToNotes": "Volver a las notas"
   },
   "mobileNotebookPicker": {
     "title": "Cambiar de libreta",
@@ -3263,7 +3294,11 @@ export const es = {
       },
       "legacy-custom": {
         "label": "Acceso personalizado heredado"
-      }
+      },
+      custom: {
+        label: "Cuadernos seleccionados",
+        description: "Accede solo a los cuadernos que elijas abajo y a todo su contenido.",
+      },
     },
     "loadingTokens": "Cargando tokens...",
     "emptyTokens": "No hay tokens de API",
@@ -3274,6 +3309,27 @@ export const es = {
     "legacyTokenCannotCopy": "No se puede copiar el token antiguo",
     "legacyConfigCannotCopy": "No se puede copiar la configuración de MCP para tokens antiguos",
     "deleteToken": "Eliminar token",
+    editToken: "Editar token",
+    editTokenTitle: "Editar token «{{name}}»",
+    notebookAccessHint: "Cuadernos seleccionados: {{count}}",
+    notebookAccessEmpty: "Aún no hay cuadernos.",
+    notebookAccessSummary: "Cuadernos: {{notebooks}} ({{access}})",
+    notebookAccessNone: "Ningún cuaderno (sin acceso)",
+    notebookBulkSelect: "Seleccionar todo",
+    notebookBulkClear: "Borrar selección",
+    notebookInherited: "incluido",
+    notebookAccessLevelTitle: "Qué puede hacer el token",
+    notebookAccessLevelDescription: "Se aplica a todos los cuadernos seleccionados. Los demás, incluidos los nuevos, quedan ocultos para este token.",
+    notebookAccessLevel: {
+      read: {
+        label: "Solo lectura",
+        description: "Leer notas y archivos adjuntos de los cuadernos seleccionados.",
+      },
+      write: {
+        label: "Lectura y escritura",
+        description: "Leer, crear, editar y eliminar notas en los cuadernos seleccionados.",
+      },
+    },
     "description": "Autoriza al Web Clipper, servicios de MCP y agentes de IA a acceder a tus notas.",
     "namePlaceholder": "Nombre del token (p. ej., Chrome Clipper o Claude Desktop)",
     "createToken": "Crear token",
@@ -3290,6 +3346,34 @@ export const es = {
       "write:resources": "Gestionar archivos adjuntos",
       "read:tags": "Leer etiquetas",
       "write:tags": "Gestionar etiquetas",
+    },
+    "oauthGrants": {
+      "title": "Aplicaciones conectadas",
+      "empty": "Aún no hay aplicaciones conectadas. Las que admiten inicio de sesión, como Claude en la web, piden tu aprobación cuando añades la dirección MCP de arriba.",
+      "loading": "Cargando aplicaciones conectadas...",
+      "loadFailed": "No se pudieron cargar las aplicaciones conectadas.",
+      "revoke": "Desconectar",
+      "revokeConfirmTitle": "¿Desconectar “{{name}}”?",
+      "revokeConfirmDescription": "Pierde el acceso a tus notas de inmediato. Puedes volver a conectarla desde la aplicación.",
+      "createdAtLabel": "Conectada {{time}}"
+    },
+    "oauthAuthorize": {
+      "title": "Conectar una aplicación",
+      "subtitle": "{{host}} quiere usar tus notas. Elige qué puede hacer.",
+      "verifying": "Comprobando la aplicación...",
+      "invalidTitle": "Esta solicitud no se puede aprobar",
+      "invalidParams": "El enlace está incompleto. Empieza de nuevo desde la aplicación que quieres conectar.",
+      "accountLabel": "Tu cuenta",
+      "clientHostLabel": "Dirección de la aplicación (verificada)",
+      "clientNameLabel": "Nombre que da la aplicación (sin verificar)",
+      "redirectUriLabel": "El acceso se envía a",
+      "deviceNotice": "El acceso va a un programa de este dispositivo. Continúa solo si acabas de iniciar la conexión.",
+      "permissionsTitle": "Qué puede hacer",
+      "deny": "Denegar",
+      "approve": "Permitir acceso",
+      "redirecting": "Volviendo a la aplicación...",
+      "returnToWorkspace": "Volver a las notas",
+      "errorGeneric": "No se pudo conectar la aplicación. Inténtalo de nuevo."
     }
   },
   "advancedPlay": {

@@ -12,6 +12,10 @@ import { apiError } from "./http-errors";
 import { findImportOrigins, recordImportOrigins } from "./import-origin-service";
 import { importMemosRecord } from "./memo-service";
 import { getActorLabel, getAuditActor, getWorkspaceId, requireScopes } from "./request-auth";
+import {
+  assertNotebookAccess,
+  resolveRequestNotebookAccess,
+} from "./token-notebook-access";
 
 const IMPORT_FORMATS = ["evernote", "obsidian", "joplin", "docx", "markdown", "notion"] as const;
 
@@ -76,6 +80,12 @@ export const registerImportRoutes = (app: Hono<AppEnv>) => {
     if (denied) return denied;
     const input = context.req.valid("json");
     try {
+      assertNotebookAccess(
+        await resolveRequestNotebookAccess(context),
+        "write",
+        input.notebookId,
+        "import memos",
+      );
       return context.json(await importMemosRecord(context.env.storage.db, getWorkspaceId(context), {
         source: `third-party-${input.format}-${input.importId}`,
         notebookId: input.notebookId,
@@ -83,6 +93,7 @@ export const registerImportRoutes = (app: Hono<AppEnv>) => {
         dryRun: input.dryRun,
         actor: getAuditActor(context),
         actorLabel: getActorLabel(context),
+        notebookAccess: await resolveRequestNotebookAccess(context),
       }));
     } catch (error) {
       if (error instanceof AppError) return apiError(context, error.code, error.message, error.status);
