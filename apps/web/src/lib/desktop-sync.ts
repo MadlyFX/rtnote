@@ -576,6 +576,30 @@ const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedRes
   throw new Error(`Unsupported desktop sync operation: ${item.kind}`);
 };
 
+const MEMO_BATCH_KINDS = new Set(["memo.merge", "memo.move", "memo.pinBatch", "memo.deleteBatch"]);
+
+const memoIdsFromPayload = (payload: Record<string, unknown>) => (
+  Array.isArray(payload.memoIds) ? payload.memoIds.filter((memoId): memoId is string => typeof memoId === "string") : []
+);
+
+// The server merges its own copy of each source note and moves the sources to
+// the trash. An older edit that has not reached the server yet (it failed, or
+// waits on a conflict) would be missing from the merged note, so the merge
+// waits for it. It is recorded as a retryable failure rather than left pending
+// because a pending item also stops remote changes from being pulled.
+const assertMergeSourcesSynced = async (merge: DesktopOutboxItem) => {
+  const sources = new Set(memoIdsFromPayload(merge.payload));
+  const { items } = await request("sync.outbox.list", { limit: 200, includeConflicts: true });
+  const unsynced = !items.some((item) => item.id === merge.id) || items.some((item) => (
+    item.id < merge.id
+    && item.kind === "memo.update"
+    && sources.has(String(item.payload.memoId ?? item.entityId))
+  ));
+  if (unsynced) {
+    throw new ApiRequestError("A note in this merge still has unsynced changes.", 503, "merge_sources_pending");
+  }
+};
+
 const syncOutbox = async (stagedRewrites: StagedResourceRewrite[], onlyKinds?: Set<string>) => {
   let synced = 0;
   let failed = 0;
@@ -592,13 +616,19 @@ const syncOutbox = async (stagedRewrites: StagedResourceRewrite[], onlyKinds?: S
     // A local dependency has no cloud id yet. Leave the action pending until
     // its create succeeds rather than making a permanent not-found error.
     if ([item.payload.notebookId, item.payload.parentId].some((id) => typeof id === "string" && id.startsWith("nb_local_"))) continue;
-    if (item.kind !== "memo.create" && [item.entityId, item.payload.memoId].some((id) => typeof id === "string" && id.startsWith("memo_local_"))) continue;
+    // Batch actions target the ids in their payload. A merge's entityId in
+    // particular is its new result, not a source dependency.
+    const memoDependencies = MEMO_BATCH_KINDS.has(item.kind)
+      ? memoIdsFromPayload(item.payload)
+      : item.kind === "memo.create" ? [] : [item.entityId, item.payload.memoId];
+    if (memoDependencies.some((id) => typeof id === "string" && id.startsWith("memo_local_"))) continue;
     try {
+      if (item.kind === "memo.merge") await assertMergeSourcesSynced(item);
       const result = await syncOutboxItem(item, stagedRewrites);
-      if (item.kind === "memo.create" && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
+      if ((item.kind === "memo.create" || item.kind === "memo.merge") && result && typeof result === "object" && "id" in result && typeof result.id === "string") {
         memoIdMappings.set(item.entityId, result.id);
         // Remap the live editor and advance its cloud base as soon as the
-        // create is acknowledged. Waiting for the workspace-wide sync to end
+        // create or merge is acknowledged. Waiting for the workspace-wide sync to end
         // leaves a window where the next autosave still sends revision 0.
         notifyMemoIdRemapped(new Map([[item.entityId, result.id]]));
       }
@@ -870,7 +900,7 @@ export const syncDesktopData = () => {
       }
       // Catch resources staged while the network sync itself was running.
       phase = "finalize_resource_remap";
-      await remapStagedResourceMemoIds(creates.memoIdMappings);
+      await remapStagedResourceMemoIds(memoIdMappings);
       lastGlobalSyncIssue = null;
       return {
         attempted: creates.attempted + outbox.attempted + stagedResources.attempted,

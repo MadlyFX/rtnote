@@ -619,6 +619,70 @@ const quietPull = { syncChanges: async () => ({ changes: [], cursor: 5, hasMore:
 const doc = (text) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 
 describe("desktop outbox replay", () => {
+  test("uploads a local merge result, remaps the editor and staged resources, then pulls changes", async () => {
+    const temporaryId = "memo_local_merge_result";
+    const merged = { id: "memo_cloud_merged", contentJson: doc("one\n\n---\n\ntwo"), contentMarkdown: "one\n\n---\n\ntwo" };
+    const mergeCalls = [];
+    const resourceMappings = [];
+    await runWithDesktopSidecar({
+      queue: [{ id: 1, version: 1, kind: "memo.merge", entityId: temporaryId, payload: { temporaryId, memoIds: ["memo-1", "memo-2"], notebookId: "nb-1", title: "" } }],
+      bridge: { remapStagedResourceMemoIds: async (mappings) => { resourceMappings.push(mappings); } },
+      api: { ...quietPull, mergeMemos: async (input) => { mergeCalls.push(input); return { memo: merged }; } },
+    }, async (state) => {
+      const result = await syncDesktopData();
+      expect(result).toMatchObject({ attempted: 1, synced: 1, failed: 0, conflicted: 0 });
+      expect(mergeCalls).toEqual([{ memoIds: ["memo-1", "memo-2"], notebookId: "nb-1", title: "" }]);
+      expect(state.acks).toEqual([{ id: 1, version: 1, remoteMemo: merged }]);
+      expect(result.memoIdMappings.get(temporaryId)).toBe(merged.id);
+      expect(state.events.indexOf("rtnote:memo-id-remapped")).toBeLessThan(state.events.indexOf("rtnote:memo-sync-acknowledged"));
+      expect(state.events).toContain("rtnote:memo-id-remapped");
+      expect(resourceMappings).toContainEqual([[temporaryId, merged.id]]);
+      expect(state.calls.some((call) => call.method === "sync.cursor.set")).toBe(true);
+      expect(state.queue).toEqual([]);
+    });
+  });
+
+  test("keeps a merge pending until every source note has a cloud id", async () => {
+    let mergeCalls = 0;
+    await runWithDesktopSidecar({
+      queue: [{ id: 1, version: 1, kind: "memo.merge", entityId: "memo_local_merge_result", payload: { memoIds: ["memo-1", "memo_local_source"], notebookId: "nb-1" } }],
+      api: { mergeMemos: async () => { mergeCalls += 1; throw new Error("Source must sync first"); } },
+    }, async (state) => {
+      expect(await syncDesktopData()).toMatchObject({ attempted: 0, synced: 0, failed: 0 });
+      expect(mergeCalls).toBe(0);
+      expect(state.queue).toHaveLength(1);
+      expect(state.acks).toEqual([]);
+      expect(state.failures).toEqual([]);
+    });
+  });
+
+  test("holds a merge back while an older edit of a source has not reached the server", async () => {
+    let mergeCalls = 0;
+    const merge = { id: 3, version: 1, kind: "memo.merge", entityId: "memo_local_merge_result", payload: { memoIds: ["memo-1", "memo-2"], notebookId: "nb-1" } };
+    const mergeMemos = async () => { mergeCalls += 1; return { memo: { id: "memo_cloud_merged", contentJson: doc("merged") } }; };
+    // The edit of memo-2 is in conflict, so ordinary sync does not list it.
+    const conflicted = { id: 2, version: 1, status: "conflict", kind: "memo.update", entityId: "memo-2", payload: { memoId: "memo-2" } };
+    let queue = [conflicted, merge];
+    const failures = [];
+    const listing = { sidecarRequest: async (method, params) => {
+      if (method === "sync.outbox.list") return { items: queue.filter((item) => params.includeConflicts || item.status !== "conflict").map((item) => ({ status: "pending", attemptCount: 0, ...item })) };
+      if (method === "sync.outbox.fail") failures.push(params);
+      if (method === "sync.outbox.ack") queue = queue.filter((item) => item.id !== params.id);
+      if (method === "sync.status") return settledStatus();
+      return { ok: true };
+    } };
+    await runWithDesktopSidecar({ bridge: listing, api: { ...quietPull, mergeMemos } }, async () => {
+      expect(await syncDesktopData()).toMatchObject({ synced: 0, failed: 1 });
+      expect(mergeCalls).toBe(0);
+      expect(failures).toMatchObject([{ id: 3, conflict: false, retryable: true, errorCode: "merge_sources_pending" }]);
+
+      // Edits queued after the merge, or for other notes, do not block it.
+      queue = [{ ...conflicted, entityId: "memo-9", payload: { memoId: "memo-9" } }, merge, { ...conflicted, id: 4 }];
+      expect(await syncDesktopData()).toMatchObject({ synced: 1, failed: 0 });
+      expect(mergeCalls).toBe(1);
+    });
+  });
+
   test("replays every supported action against the server and acknowledges it", async () => {
     const serverCalls = [];
     const record = (name, result = { ok: true }) => async (...args) => { serverCalls.push([name, ...args]); return result; };
@@ -734,15 +798,18 @@ describe("desktop outbox replay", () => {
         { id: 1, version: 1, kind: "notebook.update", entityId: "nb-1", payload: { notebookId: "nb-1", parentId: "nb_local_parent" } },
         { id: 2, version: 1, kind: "memo.delete", entityId: "memo_local_1", payload: {} },
         { id: 3, version: 1, kind: "memo.restore", entityId: "memo-2", payload: { memoId: "memo_local_2" } },
+        { id: 4, version: 1, kind: "memo.deleteBatch", entityId: "batch", payload: { memoIds: ["memo-3", "memo_local_3"] } },
+        { id: 5, version: 1, kind: "memo.move", entityId: "nb-1", payload: { memoIds: ["memo_local_3"], notebookId: "nb-1" } },
+        { id: 6, version: 1, kind: "memo.pinBatch", entityId: "batch", payload: { memoIds: ["memo_local_3"], isPinned: true } },
       ],
-      api: { deleteMemo: async () => { deletes += 1; }, restoreMemo: async () => { deletes += 1; } },
+      api: Object.fromEntries(["deleteMemo", "deleteMemos", "restoreMemo", "moveMemos", "updateMemo"].map((name) => [name, async () => { deletes += 1; }])),
     }, async (state) => {
       const result = await syncDesktopData();
       expect(result.attempted).toBe(0);
       expect(deletes).toBe(0);
       expect(state.acks).toEqual([]);
       expect(state.failures).toEqual([]);
-      expect(state.queue).toHaveLength(3);
+      expect(state.queue).toHaveLength(6);
     });
   });
 

@@ -631,6 +631,66 @@ const pulledAppearance = { ...changedAppearance, textColor: "#16a34a", isBold: f
 await request("sync.apply", { changes: [{ entityType: "notebook", operation: "upsert", entityId: appearanceBook.id, notebook: pulledAppearance }] });
 for (const key of Object.keys(appearance)) assert.equal((await readAppearance())[key], pulledAppearance[key]);
 
+// Offline sources must become cloud ids inside a queued merge, and a merge
+// result must support another queued merge and an immediate editor autosave.
+const offlineSources = await Promise.all(["one", "two", "three"].map(async (body) => (
+  await request("memo.create", { notebookId: inbox.id, contentMarkdown: body })
+).memo));
+const offlineMerge = (await request("memo.merge", { memoIds: offlineSources.slice(0, 2).map(memo => memo.id) })).memo;
+const chainedMerge = (await request("memo.merge", { memoIds: [offlineMerge.id, offlineSources[2].id] })).memo;
+const readQueuedMerge = async (memoId) => (await request("sync.outbox.list", { limit: 200 })).items.find(item => item.kind === "memo.merge" && item.entityId === memoId);
+for (const [index, source] of offlineSources.entries()) {
+  const create = (await request("sync.outbox.list", { limit: 200 })).items.find(item => item.kind === "memo.create" && item.entityId === source.id);
+  await request("sync.outbox.ack", { id: create.id, version: create.version, remoteMemo: { ...source, id: `memo_offline_source_${index}` } });
+}
+const readyMerge = await readQueuedMerge(offlineMerge.id);
+assert.deepEqual(readyMerge.payload.memoIds, ["memo_offline_source_0", "memo_offline_source_1"]);
+assert.ok(readyMerge.version > 1, "source remapping must invalidate stale queued merge versions");
+const cloudMerge = { ...offlineMerge, id: "memo_offline_merge_cloud", sourceMemoIds: readyMerge.payload.memoIds, contentHash: "cloud-merge-hash" };
+await request("sync.outbox.ack", { id: readyMerge.id, version: readyMerge.version, remoteMemo: cloudMerge });
+const readyChainedMerge = await readQueuedMerge(chainedMerge.id);
+assert.deepEqual(readyChainedMerge.payload.memoIds, [cloudMerge.id, "memo_offline_source_2"]);
+const cloudChainedMerge = { ...chainedMerge, id: "memo_chained_merge_cloud", sourceMemoIds: readyChainedMerge.payload.memoIds, contentHash: "cloud-chained-merge-hash" };
+await request("sync.outbox.ack", { id: readyChainedMerge.id, version: readyChainedMerge.version, remoteMemo: cloudChainedMerge });
+await request("memo.update", {
+  memoId: cloudChainedMerge.id,
+  contentMarkdown: "edited immediately after merge sync",
+  expectedRevision: chainedMerge.revision,
+  expectedContentHash: chainedMerge.contentHash,
+});
+const mergedUpdate = (await request("sync.outbox.list", { limit: 200 })).items.find(item => item.kind === "memo.update" && item.entityId === cloudChainedMerge.id);
+assert.equal(mergedUpdate.payload.expectedContentHash, cloudChainedMerge.contentHash, "an autosave must use the acknowledged merge's cloud base");
+assert.equal(mergedUpdate.payload.contentMarkdown, "edited immediately after merge sync");
+
+// An edit made to a local merge before it syncs survives the acknowledgement:
+// it stays visible, stays queued, and is sent on top of the acknowledged base.
+// Batch actions queued against the local id follow it to the cloud id as well.
+const draftSources = await Promise.all(["four", "five"].map(async (body) => (
+  await request("memo.create", { notebookId: inbox.id, contentMarkdown: body })
+).memo));
+const draftMerge = (await request("memo.merge", { memoIds: draftSources.map(memo => memo.id) })).memo;
+const draftJson = { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: "edited before sync" }] }] };
+await request("memo.update", {
+  memoId: draftMerge.id, title: "Edited title", tags: ["kept"], contentJson: draftJson, contentMarkdown: "edited before sync",
+  expectedRevision: draftMerge.revision, expectedContentHash: draftMerge.contentHash,
+});
+await request("memo.pinBatch", { memoIds: [draftMerge.id], isPinned: true });
+const draftMergeItem = await readQueuedMerge(draftMerge.id);
+const cloudDraftMerge = { ...draftMerge, id: "memo_draft_merge_cloud", sourceMemoIds: [], revision: 3, contentHash: "cloud-draft-merge-hash" };
+await request("sync.outbox.ack", { id: draftMergeItem.id, version: draftMergeItem.version, remoteMemo: cloudDraftMerge });
+const keptDraft = (await request("memo.get", { memoId: cloudDraftMerge.id })).memo;
+assert.equal(keptDraft.title, "Edited title");
+assert.deepEqual(keptDraft.tags, ["kept"]);
+assert.deepEqual(keptDraft.contentJson, draftJson);
+assert.equal(keptDraft.revision, 3);
+const draftOutbox = (await request("sync.outbox.list", { limit: 200 })).items;
+const draftUpdate = draftOutbox.find(item => item.kind === "memo.update" && item.entityId === cloudDraftMerge.id);
+assert.deepEqual(draftUpdate.payload.contentJson, draftJson);
+assert.equal(draftUpdate.payload.expectedRevision, 3);
+assert.equal(draftUpdate.payload.expectedContentHash, "cloud-draft-merge-hash");
+assert.ok(draftOutbox.some(item => item.kind === "memo.pinBatch" && item.payload.memoIds.includes(cloudDraftMerge.id)), "queued batch actions must follow the cloud id");
+assert.ok(!draftOutbox.some(item => JSON.stringify(item).includes(draftMerge.id)), "no queued action may keep the temporary id");
+
 child.stdin.end();
 await new Promise((resolve) => child.once("close", resolve));
 console.log(JSON.stringify({ ok: true, checked: ["notebook.appearance.roundtrip-sync-rollback", "memo.create", "memo.list.search", "memo.list.untitled", "memo.list.noteKind", "memo.list.tag", "memo.list.subtree", "memo.update", "memo.update.coalesce", "memo.revisions", "memo.restoreRevision", "memo.revision.cache", "tag.rename", "memo.moveBatch", "memo.pinBatch", "memo.deleteBatch", "memo.restore", "memo.emptyTrash", "memo.merge", "template.cache", "template.create.payload", "template.delete", "storage.backup", "storage.backups", "storage.restore", "sync.apply.merge-page-order", "sync.apply.deleted-notebook", "sync.apply.renamed-inbox", "sync.outbox", "sync.outbox.notebook-remap", "sync.outbox.notebook-remap-rollback", "sync.outbox.retry", "sync.outbox.recoverMemoUpdate", "sync.outbox.discard", "notebook.delete.empty-tree", "notebook.delete.not-empty"] }));
