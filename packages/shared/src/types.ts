@@ -172,6 +172,14 @@ export type ResourceListItem = Resource & {
   memoDeleted: boolean;
 };
 
+export type ResourceUsage = {
+  id: string;
+  /** Notes, including notes in the trash, whose current content shows the attachment. */
+  noteCount: number;
+  /** Not in any current note, but still in an older version of its own note. */
+  inOlderVersions: boolean;
+};
+
 export type ResourceStorageSummary = {
   totalCount: number;
   totalBytes: number;

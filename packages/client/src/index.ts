@@ -45,6 +45,7 @@ import type {
   WorkspaceExtensionUpsertInput,
   Notebook,
   Resource,
+  ResourceUsage,
   ResourceListItem,
   ResourceStorageSummary,
   ObjectStorageSettings,
@@ -1311,6 +1312,11 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
       }),
 
     listResources: () => request<ListResourcesResponse>("/api/v1/resources"),
+
+    getResourceUsage: (ids: string[]) => request<{ usage: ResourceUsage[] }>("/api/v1/resources/usage", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
 
     renameResource: (resourceId: string, filename: string) =>
       request<ResourceResponse>(`/api/v1/resources/${encodeURIComponent(resourceId)}`, {
