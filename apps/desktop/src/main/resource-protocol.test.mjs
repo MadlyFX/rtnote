@@ -90,7 +90,7 @@ test("staged videos serve the requested bytes before and after sync replaces the
   const f = await fixture({ cached: false });
   const stagedDirectory = join(f.root, "staged");
   const stagedId = "stage_123";
-  const filename = "微信视频.mp4";
+  const filename = "Vidéo démo.mp4";
   const bytes = "0123456789";
   const path = join(stagedDirectory, `${stagedId}.bin`);
   await mkdir(stagedDirectory);

@@ -266,18 +266,18 @@ describe("editor write ownership", () => {
       createEditorInstanceMemoIdentity("memo_local_1"),
       new Map([["memo_local_1", "memo-cloud-1"]]),
     );
-    const fields = { memoId: "memo-cloud-1", title: "聊天记录_20261216_142340", tagsText: "" };
+    const fields = { memoId: "memo-cloud-1", title: "Chat_20261216_142340", tagsText: "" };
 
     const withTitle = updateEditorMemoFieldsForRenderedMemo(
       fields,
       remappedIdentity,
       "memo_local_1",
       "memo-cloud-1",
-      { title: "项目讨论备忘" },
+      { title: "Project notes" },
     );
     expect(withTitle).toEqual({
       memoId: "memo-cloud-1",
-      title: "项目讨论备忘",
+      title: "Project notes",
       tagsText: "",
     });
 
@@ -286,12 +286,12 @@ describe("editor write ownership", () => {
       remappedIdentity,
       "memo_local_1",
       "memo-cloud-1",
-      { tagsText: "工作, 微信" },
+      { tagsText: "work, chat" },
     );
     expect(withTags).toEqual({
       memoId: "memo-cloud-1",
-      title: "项目讨论备忘",
-      tagsText: "工作, 微信",
+      title: "Project notes",
+      tagsText: "work, chat",
     });
   });
 
