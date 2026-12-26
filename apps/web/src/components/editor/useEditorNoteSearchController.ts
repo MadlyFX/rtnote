@@ -133,24 +133,40 @@ export const useEditorNoteSearchController = ({
     [editor, editorScrollContainerRef, markdownMode, markdownSourceEditorRef],
   );
 
+  const highlightQuery = noteSearchOpen ? noteSearchQuery : contentSearchQuery;
+  const highlightIndex = noteSearchOpen ? noteSearchIndex : 0;
+  const highlightRef = useRef({ query: highlightQuery, activeIndex: highlightIndex });
+  highlightRef.current = { query: highlightQuery, activeIndex: highlightIndex };
+
+  // Registering a plugin rebuilds the state of every plugin and node view, so
+  // register once per editor and send later changes as transactions.
   useEffect(() => {
     if (markdownMode || !isEditorReady(editor)) {
       return;
     }
 
-    const searchHighlightPlugin = createNoteSearchHighlightPlugin({
-      getQuery: () => noteSearchOpen ? noteSearchQuery : contentSearchQuery,
-      getActiveIndex: () => noteSearchOpen ? noteSearchIndex : 0,
-    });
-
-    editor.registerPlugin(searchHighlightPlugin);
+    editor.registerPlugin(createNoteSearchHighlightPlugin(() => highlightRef.current));
 
     return () => {
       if (isEditorReady(editor)) {
         editor.unregisterPlugin(NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY);
       }
     };
-  }, [contentSearchQuery, editor, markdownMode, noteSearchIndex, noteSearchOpen, noteSearchQuery]);
+  }, [editor, markdownMode]);
+
+  useEffect(() => {
+    if (markdownMode || !isEditorReady(editor)) {
+      return;
+    }
+    const current = NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY.getState(editor.state);
+    if (!current || (current.query === highlightQuery && current.activeIndex === highlightIndex)) {
+      return;
+    }
+    editor.view.dispatch(editor.state.tr.setMeta(NOTE_SEARCH_HIGHLIGHT_PLUGIN_KEY, {
+      query: highlightQuery,
+      activeIndex: highlightIndex,
+    }));
+  }, [editor, highlightIndex, highlightQuery, markdownMode]);
 
   const focusSearchInput = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -317,8 +333,8 @@ export const useEditorNoteSearchController = ({
   ]);
 
   return {
-    highlightQuery: noteSearchOpen ? noteSearchQuery : contentSearchQuery,
-    highlightIndex: noteSearchOpen ? noteSearchIndex : 0,
+    highlightQuery,
+    highlightIndex,
     closeReplace,
     closeSearch,
     inputRef: noteSearchInputRef,

@@ -96,6 +96,7 @@ import {
   MEMO_LIST_MOBILE_ITEM_GAP_PX,
   MEMO_LIST_VIRTUAL_OVERSCAN,
 } from "@/lib/memo-list-virtual";
+import { useDebouncedMemoSearch } from "./memo-list/useDebouncedMemoSearch";
 
 const isDesktopViewport = () => window.matchMedia("(min-width: 1024px)").matches;
 
@@ -532,6 +533,14 @@ export const MemoListPane = ({
   const [searchFocused, setSearchFocused] = useState(false);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const listRootRef = useRef<HTMLDivElement | null>(null);
+  const {
+    draftSearch,
+    handleSearchChange,
+    handleSearchCompositionStart,
+    handleSearchCompositionEnd,
+    handleSearchBlur,
+    clearSearchImmediately,
+  } = useDebouncedMemoSearch({ search, onSearch, onClearSelection, searchBarOpen: mobileSearchActive });
 
   useEffect(() => () => {
     if (wechatCopyNoticeTimerRef.current !== null) {
@@ -605,6 +614,7 @@ export const MemoListPane = ({
           : selectionPinLabel;
   const selectionToggleTitle = canToggleVisibleMemoSelection ? visibleSelectionToggleLabel : t("memoList.noSelectableInList");
   const searchActive = Boolean(search.trim());
+  const draftSearchActive = Boolean(draftSearch.trim());
   const hasListConstraint = searchActive || filterMode !== "all" || Boolean(selectedTag);
   const activeFilterLabel = filterOptions.find((option) => option.value === filterMode)?.label ?? t("options.memoFilter.all");
   const activeSortLabel = memoSortOptions.find((option) => option.value === sortMode)?.label ?? t("options.memoSort.updatedDesc");
@@ -954,21 +964,14 @@ export const MemoListPane = ({
 
   const handleClearSearch = () => {
     onClearSelection();
-    onSearch("");
+    clearSearchImmediately();
     focusSearchInput();
-  };
-
-  const handleSearchChange = (value: string) => {
-    if (value !== search) {
-      onClearSelection();
-    }
-    onSearch(value);
   };
 
   const handleResetListConstraints = () => {
     onClearSelection();
     onFilterModeChange("all");
-    onSearch("");
+    clearSearchImmediately();
     if (selectedTag) onClearTag();
     focusSearchInput();
   };
@@ -1084,10 +1087,10 @@ export const MemoListPane = ({
             <div
               className={cn(
                 "flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border px-3 text-sm text-slate-500 transition-colors",
-                searchActive
+                draftSearchActive
                   ? "bg-[color-mix(in_srgb,var(--workspace-sidebar)_78%,var(--workspace-memo-list))] text-slate-700"
                   : "bg-[color-mix(in_srgb,var(--workspace-sidebar)_62%,var(--workspace-memo-list))]",
-                searchFocused || searchActive ? "border-[var(--workspace-divider)]" : "border-transparent",
+                searchFocused || draftSearchActive ? "border-[var(--workspace-divider)]" : "border-transparent",
               )}
             >
               <Search className="h-4 w-4 shrink-0" />
@@ -1095,22 +1098,27 @@ export const MemoListPane = ({
                 ref={mobileSearchInputRef}
                 type="text"
                 role="searchbox"
-                value={search}
+                value={draftSearch}
                 autoCapitalize="none"
                 autoComplete="off"
                 autoCorrect="off"
                 enterKeyHint="search"
                 spellCheck={false}
                 onChange={(event) => handleSearchChange(event.target.value)}
+                onCompositionStart={handleSearchCompositionStart}
+                onCompositionEnd={(event) => handleSearchCompositionEnd(event.currentTarget.value)}
                 onFocus={() => setSearchFocused(true)}
-                onBlur={() => setSearchFocused(false)}
+                onBlur={(event) => {
+                  setSearchFocused(false);
+                  handleSearchBlur(event.currentTarget.value);
+                }}
                 onKeyDown={(event) => {
-                  if (event.key !== "Escape") {
+                  if (event.key !== "Escape" || event.nativeEvent.isComposing) {
                     return;
                   }
 
                   event.preventDefault();
-                  if (search) {
+                  if (draftSearch) {
                     handleClearSearch();
                     return;
                   }
@@ -1119,7 +1127,7 @@ export const MemoListPane = ({
                 className="min-w-0 flex-1 bg-transparent text-slate-900 outline-none placeholder:text-slate-400"
                 placeholder={t("memoList.searchPlaceholder")}
               />
-              {search && (
+              {draftSearch && (
                 <button
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                   type="button"
@@ -1211,10 +1219,10 @@ export const MemoListPane = ({
           <div
             className={cn(
               "flex h-mobile-control min-w-0 flex-1 items-center gap-2 rounded-full border px-3 text-sm text-slate-500 transition-colors lg:rounded-md",
-              searchActive
+              draftSearchActive
                 ? "bg-[color-mix(in_srgb,var(--workspace-sidebar)_78%,var(--workspace-memo-list))] text-slate-700"
                 : "bg-[color-mix(in_srgb,var(--workspace-sidebar)_62%,var(--workspace-memo-list))] hover:bg-[color-mix(in_srgb,var(--workspace-sidebar)_72%,var(--workspace-memo-list))]",
-              searchFocused || searchActive ? "border-[var(--workspace-divider)]" : "border-transparent"
+              searchFocused || draftSearchActive ? "border-[var(--workspace-divider)]" : "border-transparent"
             )}
           >
             <Search className="h-4 w-4 shrink-0" />
@@ -1222,17 +1230,22 @@ export const MemoListPane = ({
               ref={searchInputRef}
               type="text"
               role="searchbox"
-              value={search}
+              value={draftSearch}
               autoCapitalize="none"
               autoComplete="off"
               autoCorrect="off"
               enterKeyHint="search"
               spellCheck={false}
               onChange={(event) => handleSearchChange(event.target.value)}
+              onCompositionStart={handleSearchCompositionStart}
+              onCompositionEnd={(event) => handleSearchCompositionEnd(event.currentTarget.value)}
               onFocus={() => setSearchFocused(true)}
-              onBlur={() => setSearchFocused(false)}
+              onBlur={(event) => {
+                setSearchFocused(false);
+                handleSearchBlur(event.currentTarget.value);
+              }}
               onKeyDown={(event) => {
-                if (event.key === "Escape" && search) {
+                if (event.key === "Escape" && draftSearch && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   handleClearSearch();
                 }
@@ -1240,7 +1253,7 @@ export const MemoListPane = ({
               className="min-w-0 flex-1 bg-transparent text-slate-900 outline-none placeholder:text-slate-400"
               placeholder={t("memoList.searchPlaceholder")}
             />
-            {search && (
+            {draftSearch && (
               <button
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-card hover:text-slate-700"
                 type="button"
