@@ -79,6 +79,7 @@ import { registerTemplateRoutes } from "./template-routes";
 import { registerAuthRoutes } from "./auth-routes";
 import { registerApiTokenRoutes } from "./api-token-routes";
 import { registerObjectStorageRoutes } from "./object-storage-routes";
+import { registerLinkPreviewRoutes } from "./link-preview-routes";
 import { registerPluginCapabilityRoutes } from "./plugin-capability-routes";
 import { registerTranscriptionRoutes } from "./transcription-routes";
 import { registerResourceRoutes } from "./resource-routes";
@@ -393,6 +394,7 @@ registerTranscriptionRoutes(app, {
   isDemoMode: (...args) => isDemoMode(...args),
 });
 registerPluginCapabilityRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerLinkPreviewRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 
 registerApiTokenRoutes(app, {
   sha256: (...args) => sha256(...args),

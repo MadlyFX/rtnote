@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link as LinkIcon } from "lucide-react";
+import { Link as LinkIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { bookmarkHost } from "@rtnote/shared";
 import { normalizeExternalLinkHref } from "@/lib/editor-external-link";
 
 export type ExternalLinkDialogValues = {
@@ -26,6 +27,7 @@ export const ExternalLinkDialog = ({
   canRemove = false,
   showTextField = true,
   onApply,
+  onInsertCard,
   onRemove,
 }: {
   open: boolean;
@@ -36,6 +38,8 @@ export const ExternalLinkDialog = ({
   /** When false, only the URL field is shown (selection already has text). */
   showTextField?: boolean;
   onApply: (values: ExternalLinkDialogValues) => void;
+  /** Offered as a second action when set. Aborts when the dialog closes. */
+  onInsertCard?: (values: ExternalLinkDialogValues, signal: AbortSignal) => Promise<void>;
   onRemove?: () => void;
 }) => {
   const { t } = useTranslation();
@@ -45,6 +49,8 @@ export const ExternalLinkDialog = ({
   const [href, setHref] = useState(initialHref);
   const [text, setText] = useState(initialText);
   const [error, setError] = useState<string | null>(null);
+  const [creatingCard, setCreatingCard] = useState(false);
+  const cardRequestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -60,7 +66,16 @@ export const ExternalLinkDialog = ({
     return () => window.clearTimeout(timer);
   }, [open, initialHref, initialText]);
 
-  const submit = () => {
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      cardRequestRef.current?.abort();
+      cardRequestRef.current = null;
+      setCreatingCard(false);
+    };
+  }, [open]);
+
+  const readHref = () => {
     const normalized = normalizeExternalLinkHref(href);
     if (!normalized.ok) {
       setError(
@@ -70,13 +85,30 @@ export const ExternalLinkDialog = ({
             ? t("externalLinkDialog.errorUnsupported")
             : t("externalLinkDialog.errorInvalid")
       );
+      return null;
+    }
+    return normalized.href;
+  };
+
+  const submit = () => {
+    const nextHref = readHref();
+    if (!nextHref || creatingCard) return;
+    onApply({ href: nextHref, text: text.trim() || nextHref });
+    onOpenChange(false);
+  };
+
+  const insertCard = async () => {
+    const nextHref = readHref();
+    if (!nextHref || !onInsertCard || creatingCard) return;
+    if (!bookmarkHost(nextHref)) {
+      setError(t("externalLinkDialog.errorCard"));
       return;
     }
-    onApply({
-      href: normalized.href,
-      text: text.trim() || normalized.href,
-    });
-    onOpenChange(false);
+    const request = new AbortController();
+    cardRequestRef.current = request;
+    setCreatingCard(true);
+    await onInsertCard({ href: nextHref, text: text.trim() }, request.signal);
+    if (!request.signal.aborted) onOpenChange(false);
   };
 
   return (
@@ -158,7 +190,13 @@ export const ExternalLinkDialog = ({
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                 {t("common.cancel")}
               </Button>
-              <Button type="submit" variant="solid">
+              {onInsertCard && (
+                <Button type="button" variant="outline" aria-busy={creatingCard} onClick={() => void insertCard()}>
+                  {creatingCard && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  <span aria-live="polite">{t(creatingCard ? "externalLinkDialog.creatingCard" : "externalLinkDialog.insertCard")}</span>
+                </Button>
+              )}
+              <Button type="submit" variant="solid" disabled={creatingCard}>
                 {t("externalLinkDialog.apply")}
               </Button>
             </div>

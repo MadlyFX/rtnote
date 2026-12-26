@@ -142,7 +142,7 @@ export const createSlashCommandItems = (labels: SlashCommandLabels): SlashComman
   { id: "attachment", command: "upload", group: "insert", icon: FileUp, label: labels.items.attachment, keywords: withAliases("attachment", ["file", "attachment"]) },
   { id: "voice-memo", command: "voice", group: "insert", icon: Mic, label: labels.items["voice-memo"], keywords: withAliases("voice-memo", ["audio", "record", "recording", "memo", "voice"]) },
   { id: "note-link", command: "note", group: "insert", icon: Link, label: labels.items["note-link"], keywords: withAliases("note-link", ["link", "memo"]) },
-  { id: "external-link", command: "link", group: "insert", icon: Link, label: labels.items["external-link"], keywords: withAliases("external-link", ["url", "web"]) },
+  { id: "external-link", command: "link", group: "insert", icon: Link, label: labels.items["external-link"], keywords: withAliases("external-link", ["url", "web", "card", "bookmark", "video", "youtube", "embed"]) },
 ];
 
 export const filterSlashCommandItems = (items: SlashCommandItem[], query: string) => {

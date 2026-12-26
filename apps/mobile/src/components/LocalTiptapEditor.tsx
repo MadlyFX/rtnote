@@ -2598,6 +2598,16 @@ const getEditorStyles = (theme: "light" | "dark", options?: { viewer?: boolean }
     font-size: 12px;
     font-weight: 600;
   }
+  .rtnote-editor-content p:has(> a.rtnote-bookmark-card[href^="http"]:first-child) {
+    margin: 12px 0;
+    border: 1px solid ${theme === "dark" ? "#475569" : "#cbd5e1"};
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 0.9em;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .rtnote-editor-content p > a.rtnote-bookmark-card[href^="http"]:first-child { font-size: 1.1em; font-weight: 600; }
   ${DETAILS_EDITOR_CSS}
   .rtnote-editor-content .rtnote-unsupported-content--block { display: block; margin: 8px 0; padding: 12px; }
   .rtnote-editor-content .rtnote-unsupported-content--inline { display: inline-block; margin: 0 2px; padding: 2px 6px; }

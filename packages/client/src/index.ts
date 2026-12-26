@@ -3,6 +3,7 @@ import type { BrandAsset, BrandingOverview, BrandingSettings, NotebookBranding, 
 
 import { createPluginCapabilities } from './plugin-capabilities';
 import type {
+  LinkPreview,
   ApiToken,
   AuthSession,
   LoginInput,
@@ -728,6 +729,9 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
         method: "PUT",
         body: JSON.stringify(patch),
       }),
+
+    previewLink: (url: string, signal?: AbortSignal) =>
+      request<{ preview: LinkPreview }>("/api/v1/links/preview", { method: "POST", body: JSON.stringify({ url }), signal }),
 
     unlockPublicMemoShare: (token: string, password: string) =>
       request<{ ok: true }>(`/api/public/shares/${encodeURIComponent(token)}/unlock`, {

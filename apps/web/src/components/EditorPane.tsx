@@ -152,10 +152,12 @@ import {
   type MemoSummary,
   type MemoEditSession,
   type TiptapDoc,
+  createLinkCard,
   createMemoLinkHref,
   extractDocHeadingAnchors,
   getRichTextSelectionContext,
   markdownForRichTextSelection,
+  parseExternalVideoUrl,
   parseMemoLinkHref,
   parseMemoLinkTarget,
   getMemoDisplayTitle,
@@ -1696,6 +1698,31 @@ const RichEditorPane = ({
     },
     [editor, effectiveReadOnly, markdownSource, useMarkdownSourceEditor]
   );
+
+  const insertLinkCard = useCallback(async (
+    { href, text }: { href: string; text: string },
+    signal: AbortSignal,
+  ) => {
+    // The key follows a new note from its local id to its server id.
+    const { instanceKey } = editorInstanceMemoIdentityRef.current;
+    // Without a preview (offline, an older server, a page that refuses) the card shows the address.
+    const preview = parseExternalVideoUrl(href)
+      ? null
+      : await api.previewLink(href, signal).then((result) => result.preview, () => null);
+    if (
+      signal.aborted
+      || editorInstanceMemoIdentityRef.current.instanceKey !== instanceKey
+      || !isEditorReady(editor)
+      || !editor.isEditable
+    ) return;
+    const card = createLinkCard(href, text, preview);
+    if (!card) return;
+    if (editor.isActive("link")) editor.chain().focus().extendMarkRange("link").run();
+    const { from, to } = editor.state.selection;
+    // Without the meta, a site name such as "example.com" would become a second link.
+    editor.chain().focus().insertContentAt({ from, to }, [card, { type: "paragraph" }])
+      .setMeta("preventAutolink", true).run();
+  }, [editor]);
 
   const removeExternalLink = useCallback(() => {
     if (!isEditorReady(editor) || effectiveReadOnly) {
@@ -3878,6 +3905,7 @@ const RichEditorPane = ({
         showTextField={externalLinkDraft.showTextField}
         canRemove={externalLinkDraft.canRemove}
         onApply={applyExternalLink}
+        onInsertCard={useMarkdownSourceEditor || useMobilePlainTextEditor ? undefined : insertLinkCard}
         onRemove={removeExternalLink}
       />
       <MathFormulaDialog
