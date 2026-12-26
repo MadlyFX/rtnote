@@ -31,8 +31,16 @@ import {
   type TiptapDoc,
   type DiagramDocument,
 } from "@rtnote/shared";
-import { clearMobileEditorUndoHistory, type MobileEditorLocale } from "@rtnote/shared/mobile-editor";
+import {
+  clearMobileEditorUndoHistory,
+  executeMobileBlockAction,
+  getMobileEditorToolbarActionLabel,
+  type MobileEditorLocale,
+  type MobileEditorToolbarActionId,
+} from "@rtnote/shared/mobile-editor";
 import { createMobileEditorBaseline } from "@rtnote/shared/mobile-editor-baseline";
+import { createMobileSlashMenu } from "@rtnote/shared/mobile-slash-menu";
+import { createToolbarButtonIcon } from "./toolbar-icons";
 import {
   attachViewerBodyEditGestures,
   parseMobileBodyFocusTarget,
@@ -1239,7 +1247,16 @@ function getEditorSearchMatches(ed: Editor, query: string): EditorSearchMatch[] 
   return matches;
 }
 
-const activeListItemType = () => editor.isActive("taskItem") ? "taskItem" : "listItem";
+// Shared with Android. Commands run through TipTap, so onUpdate reports them.
+const slashMenu = createMobileSlashMenu({
+  editor,
+  container: document.getElementById("shell") ?? document.body,
+  getLocale: () => locale,
+  isDark: () => document.documentElement.dataset.theme === "dark",
+  canOpen: () => mode === "editor",
+  onPickImage: () => post({ type: "pickImage" }),
+  onRecordVoiceMemo: () => post({ type: "recordVoiceMemo" }),
+});
 
 // The Format sheet (font, size, alignment, captions, table cells) is shared
 // with Android. It is rebuilt when the locale changes.
@@ -1262,59 +1279,43 @@ function setToolbarVisible(visible: boolean) {
   toolbarEl.classList.toggle("editor-mode", visible);
   toolbarEl.innerHTML = "";
   if (!visible) {
+    slashMenu.close();
     formatPanel?.close();
     return;
   }
-  const actions: Array<{ id: string; label: string; run: () => void }> = [
-    { id: "undo", label: "↩", run: () => editor.chain().focus().undo().run() },
-    { id: "redo", label: "↪", run: () => editor.chain().focus().redo().run() },
+  // "id" names the button in the page; "action" is the shared toolbar action.
+  const actions: Array<{ id: string; action: MobileEditorToolbarActionId; run: () => void }> = [
+    { id: "undo", action: "undo", run: () => editor.chain().focus().undo().run() },
+    { id: "redo", action: "redo", run: () => editor.chain().focus().redo().run() },
+    { id: "image", action: "image", run: () => post({ type: "pickImage" }) },
+    { id: "voiceMemo", action: "voiceMemo", run: () => post({ type: "recordVoiceMemo" }) },
+    { id: "bold", action: "bold", run: () => executeMobileBlockAction(editor, "bold") },
+    { id: "heading1", action: "heading1", run: () => executeMobileBlockAction(editor, "heading1") },
+    { id: "heading2", action: "heading2", run: () => executeMobileBlockAction(editor, "heading2") },
+    { id: "heading3", action: "heading3", run: () => executeMobileBlockAction(editor, "heading3") },
+    { id: "bullet", action: "bulletList", run: () => executeMobileBlockAction(editor, "bulletList") },
+    { id: "orderedList", action: "orderedList", run: () => executeMobileBlockAction(editor, "orderedList") },
+    { id: "task", action: "taskList", run: () => executeMobileBlockAction(editor, "taskList") },
+    { id: "indent", action: "increaseListIndent", run: () => executeMobileBlockAction(editor, "increaseListIndent") },
+    { id: "outdent", action: "decreaseListIndent", run: () => executeMobileBlockAction(editor, "decreaseListIndent") },
+    { id: "quote", action: "blockquote", run: () => executeMobileBlockAction(editor, "blockquote") },
+    { id: "codeBlock", action: "codeBlock", run: () => executeMobileBlockAction(editor, "codeBlock") },
+    { id: "table", action: "table", run: () => executeMobileBlockAction(editor, "table") },
+    { id: "details", action: "details", run: () => executeMobileBlockAction(editor, "details") },
+    { id: "hr", action: "horizontalRule", run: () => executeMobileBlockAction(editor, "horizontalRule") },
     {
-      id: "image",
-      label: "▧+",
-      run: () => post({ type: "pickImage" }),
+      id: "format",
+      action: "format",
+      run: () => {
+        slashMenu.close();
+        toggleFormatPanel();
+      },
     },
-    {
-      id: "voiceMemo",
-      label: "🎙",
-      run: () => post({ type: "recordVoiceMemo" }),
-    },
-    { id: "bold", label: "B", run: () => editor.chain().focus().toggleBold().run() },
-    {
-      id: "bullet",
-      label: "•",
-      run: () => editor.chain().focus().toggleBulletList().run(),
-    },
-    {
-      id: "task",
-      label: "☑",
-      run: () => editor.chain().focus().toggleTaskList().run(),
-    },
-    {
-      id: "indent",
-      label: "⇥",
-      run: () => editor.chain().focus().sinkListItem(activeListItemType()).run(),
-    },
-    {
-      id: "outdent",
-      label: "⇤",
-      run: () => editor.chain().focus().liftListItem(activeListItemType()).run(),
-    },
-    {
-      id: "quote",
-      label: "❝",
-      run: () => editor.chain().focus().toggleBlockquote().run(),
-    },
-    {
-      id: "hr",
-      label: "—",
-      run: () => editor.chain().focus().setHorizontalRule().run(),
-    },
-    { id: "format", label: "Aa", run: toggleFormatPanel },
   ];
   for (const action of actions) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.textContent = action.label;
+    btn.appendChild(createToolbarButtonIcon(action.action));
     btn.dataset.action = action.id;
     const labels: Record<string, Partial<Record<MobileEditorLocale, string>>> = {
       undo: { "zh-CN": "撤销", "en-US": "Undo", ja: "元に戻す", pl: "Cofnij", ru: "Отменить" },
@@ -1330,7 +1331,8 @@ function setToolbarVisible(visible: boolean) {
       hr: { "zh-CN": "分隔线", "en-US": "Horizontal rule", ja: "区切り線", pl: "Linia pozioma", ru: "Горизонтальная линия" },
       format: { "zh-CN": "格式", "zh-TW": "格式", "en-US": "Format", ja: "書式", pl: "Formatowanie", ru: "Формат", es: "Formato", de: "Format", fr: "Mise en forme" },
     };
-    btn.setAttribute("aria-label", labels[action.id]?.[locale] ?? labels[action.id]?.["en-US"] ?? action.id);
+    btn.setAttribute("aria-label", labels[action.id]?.[locale] ?? labels[action.id]?.["en-US"]
+      ?? getMobileEditorToolbarActionLabel(action.action, locale));
     btn.addEventListener("click", () => {
       action.run();
       if (action.id !== "image" && action.id !== "voiceMemo" && action.id !== "format") emitChange(editor);
@@ -1345,9 +1347,16 @@ function refreshToolbarState() {
   const active: Record<string, boolean> = {
     format: formatPanel?.isOpen() ?? false,
     bold: editor.isActive("bold"),
+    heading1: editor.isActive("heading", { level: 1 }),
+    heading2: editor.isActive("heading", { level: 2 }),
+    heading3: editor.isActive("heading", { level: 3 }),
     bullet: editor.isActive("bulletList"),
+    orderedList: editor.isActive("orderedList"),
     task: editor.isActive("taskList"),
     quote: editor.isActive("blockquote"),
+    codeBlock: editor.isActive("codeBlock"),
+    table: editor.isActive("table"),
+    details: editor.isActive("details"),
   };
   const historyEnabled = (command: "undo" | "redo") => {
     try {
@@ -1359,6 +1368,7 @@ function refreshToolbarState() {
   const enabled: Record<string, boolean> = {
     undo: historyEnabled("undo"),
     redo: historyEnabled("redo"),
+    table: !active.table,
   };
   toolbarEl.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((button) => {
     const actionId = button.dataset.action ?? "";
