@@ -1440,7 +1440,7 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
 }
 
 .ProseMirror a.rtnote-note-link,
-.ProseMirror a[href^="#memo="] {
+.ProseMirror a:is([href^="#memo="], [href^="/?heading="]) {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
@@ -1461,7 +1461,7 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
 }
 
 .ProseMirror a.rtnote-note-link::before,
-.ProseMirror a[href^="#memo="]::before {
+.ProseMirror a:is([href^="#memo="], [href^="/?heading="])::before {
   content: "↗";
   flex: 0 0 auto;
   font-size: 0.85em;
@@ -1470,7 +1470,7 @@ html[data-rtnote-extension-theme] .rtnote-memo-divider {
 }
 
 .ProseMirror a.rtnote-note-link:hover,
-.ProseMirror a[href^="#memo="]:hover {
+.ProseMirror a:is([href^="#memo="], [href^="/?heading="]):hover {
   color: rgb(var(--slate-950-rgb));
   border-color: rgb(var(--slate-300-rgb));
   background: rgb(var(--slate-200-rgb));

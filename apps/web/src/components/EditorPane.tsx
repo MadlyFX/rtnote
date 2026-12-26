@@ -89,6 +89,7 @@ import {
   type SlashCommandActions,
   type SlashCommandLabels,
 } from "./editor/SlashCommandMenu";
+import { formatNoteHeadingLinkText, type LoadTargetMemoHeadings } from "./editor/note-link-headings";
 import {
   createNoteLinkSuggestionExtension,
   type NoteLinkSuggestionLabels,
@@ -151,9 +152,11 @@ import {
   type MemoEditSession,
   type TiptapDoc,
   createMemoLinkHref,
+  extractDocHeadingAnchors,
   getRichTextSelectionContext,
   markdownForRichTextSelection,
   parseMemoLinkHref,
+  parseMemoLinkTarget,
   getMemoDisplayTitle,
 } from "@rtnote/shared";
 import { NEW_IMAGE_WIDTH_PERCENT } from "@rtnote/shared/image-display";
@@ -206,7 +209,7 @@ import {
   shouldShowEditorLinkOpenHint,
   type EditorLinkOpenMode,
 } from "@/lib/editor-link-click";
-import { activateHeadingAnchorClick, parseHeadingAnchorHref } from "@/lib/editor-heading-anchor";
+import { activateHeadingAnchorClick, parseHeadingAnchorHref, scrollEditorToHeadingAnchor } from "@/lib/editor-heading-anchor";
 import {
   formatMarkdownLink,
   insertMarkdownSnippet,
@@ -347,9 +350,9 @@ type EditorPaneProps = {
   documentActionRequest?: MemoDocumentActionRequest | null;
   onDocumentActionConsumed?: (requestId: number) => void;
   selectionActionBar?: ReactNode;
-  onOpenMemo?: (memoId: string) => void;
+  onOpenMemo?: (memoId: string, options?: { heading?: string | null }) => void;
   pluginHost: RTNotePluginHost;
-  pluginNavigationRequest?: { id: number; noteId: string; search: string } | null;
+  pluginNavigationRequest?: { id: number; noteId: string; search?: string; heading?: string | null } | null;
   onOpenExecutionCenter: () => void;
   demoMode?: boolean;
 };
@@ -771,13 +774,31 @@ const RichEditorPane = ({
       getLabels: () => slashCommandLabelsRef.current,
     });
   }
+  const noteHeadingLabels = {
+    chooseSection: t("noteLinkPicker.chooseSection"),
+    searchSectionPlaceholder: t("noteLinkPicker.searchSectionPlaceholder"),
+    wholeNote: t("noteLinkPicker.wholeNote"),
+    loadingHeadings: t("noteLinkPicker.loadingHeadings"),
+    noHeadings: t("noteLinkPicker.noHeadings"),
+    emptyHeadings: t("noteLinkPicker.emptyHeadings"),
+    backToNotes: t("noteLinkPicker.backToNotes"),
+  };
+  const repositoryRef = useRef(repository);
+  repositoryRef.current = repository;
+  const loadNoteHeadings = useCallback<LoadTargetMemoHeadings>(async (target) => {
+    const { memo: detail } = await repositoryRef.current.getMemo(target.id);
+    if (detail.isDeleted) return null;
+    return extractDocHeadingAnchors(resolveMemoContentDoc(detail.contentJson, detail.contentMarkdown, detail));
+  }, []);
   const noteLinkSuggestionLabelsRef = useRef<NoteLinkSuggestionLabels>({
+    ...noteHeadingLabels,
     menu: "",
     empty: "",
     close: "",
     untitled: "",
   });
   noteLinkSuggestionLabelsRef.current = {
+    ...noteHeadingLabels,
     menu: t("noteLinkPicker.title"),
     empty: t("noteLinkPicker.empty"),
     close: t("noteLinkPicker.close"),
@@ -792,6 +813,7 @@ const RichEditorPane = ({
         const result = await repository.listMemos({ q: query, limit: 20, includeTotal: false });
         return result.memos;
       },
+      loadHeadings: loadNoteHeadings,
     });
   }
   const hydratingRef = useRef(false);
@@ -1345,10 +1367,10 @@ const RichEditorPane = ({
         }
 
         const href = target.getAttribute("href");
-        const memoId = parseMemoLinkHref(href);
+        const memoTarget = parseMemoLinkTarget(href);
         event.preventDefault();
-        if (memoId) {
-          onOpenMemo?.(memoId);
+        if (memoTarget) {
+          onOpenMemo?.(memoTarget.memoId, { heading: memoTarget.heading });
         } else if (href) {
           window.open(target.href, "_blank", "noopener,noreferrer");
         }
@@ -1485,7 +1507,7 @@ const RichEditorPane = ({
   }, [effectiveReadOnly, queryClient, uploadEditorResource]);
 
 
-  const insertMemoLink = useCallback((target: MemoSummary) => {
+  const insertMemoLink = useCallback((target: MemoSummary, heading?: string | null) => {
     if (!isEditorReady(editor) || effectiveReadOnly || target.id === memo?.id) {
       return;
     }
@@ -1497,8 +1519,8 @@ const RichEditorPane = ({
       .focus()
       .insertContent({
         type: "text",
-        text: selectedText || getMemoDisplayTitle(target.title, t("common.untitledMemo")),
-        marks: [{ type: "link", attrs: { href: createMemoLinkHref(target.id), class: "rtnote-note-link" } }],
+        text: selectedText || formatNoteHeadingLinkText(getMemoDisplayTitle(target.title, t("common.untitledMemo")), heading),
+        marks: [{ type: "link", attrs: { href: createMemoLinkHref(target.id, heading), class: "rtnote-note-link" } }],
       })
       .run();
     setNoteLinkPickerOpen(false);
@@ -1808,12 +1830,12 @@ const RichEditorPane = ({
 
   const handleEditorClickCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     const noteLink = getNoteLinkFromEventTarget(event.target);
-    const memoId = parseMemoLinkHref(noteLink?.getAttribute("href"));
-    if (shouldOpenInternalNoteLink(event, memoId)) {
+    const memoTarget = parseMemoLinkTarget(noteLink?.getAttribute("href"));
+    if (memoTarget && shouldOpenInternalNoteLink(event, memoTarget.memoId)) {
       event.preventDefault();
       event.stopPropagation();
       setNoteLinkHintPosition(null);
-      onOpenMemo?.(memoId as string);
+      onOpenMemo?.(memoTarget.memoId, { heading: memoTarget.heading });
       return;
     }
 
@@ -2028,7 +2050,14 @@ const RichEditorPane = ({
       || !isEditorReady(editor)
     ) return;
     handledPluginNavigationRequestRef.current = pluginNavigationRequest.id;
-    openNoteSearchWithQuery(pluginNavigationRequest.search);
+    if (pluginNavigationRequest.search) openNoteSearchWithQuery(pluginNavigationRequest.search);
+    const heading = pluginNavigationRequest.heading;
+    if (!heading) return;
+    const memoId = memo.id;
+    // A missing heading leaves the note open at the top.
+    window.requestAnimationFrame(() => {
+      if (memoRef.current?.id === memoId && isEditorReady(editor)) scrollEditorToHeadingAnchor(editor.view, heading);
+    });
   }, [editor, hydratedEditorMemoId, memo?.id, openNoteSearchWithQuery, pluginNavigationRequest]);
 
   useEffect(() => {
@@ -3886,6 +3915,8 @@ const RichEditorPane = ({
           onQueryChange={setNoteLinkQuery}
           onClose={() => setNoteLinkPickerOpen(false)}
           onInsert={insertMemoLink}
+          loadHeadings={loadNoteHeadings}
+          headingLabels={noteHeadingLabels}
         />
       )}
       <header className="shrink-0 border-b border-[var(--workspace-divider)] bg-transparent">

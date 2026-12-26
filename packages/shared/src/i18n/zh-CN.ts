@@ -2851,6 +2851,13 @@ export const zhCN = {
     loading: "正在搜索笔记...",
     close: "关闭引用笔记",
     openHint: "按住 {{modifier}} 点击链接即可打开。如需改为单击打开，请前往个人中心 → 编辑器关闭此选项",
+    chooseSection: "选择章节",
+    searchSectionPlaceholder: "筛选当前笔记的标题章节",
+    wholeNote: "整篇笔记（顶部）",
+    loadingHeadings: "正在加载章节...",
+    noHeadings: "该笔记暂无标题章节",
+    emptyHeadings: "没有匹配的标题章节",
+    backToNotes: "返回笔记列表",
   },
   mobileNotebookPicker: {
     title: "切换笔记本",

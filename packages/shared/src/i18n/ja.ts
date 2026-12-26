@@ -2841,6 +2841,13 @@ export const ja = {
     loading: "ノートを検索中...",
     close: "ノート選択を閉じる",
     openHint: "{{modifier}} を押しながらクリックするとリンクを開きます。1 クリックで開く場合は、プロフィール → エディターでこの設定をオフにしてください",
+    chooseSection: "見出しを選択",
+    searchSectionPlaceholder: "このノートの見出しを絞り込む",
+    wholeNote: "ノート全体（先頭）",
+    loadingHeadings: "見出しを読み込み中...",
+    noHeadings: "このノートにはまだ見出しがありません",
+    emptyHeadings: "一致する見出しがありません",
+    backToNotes: "ノート一覧へ戻る",
   },
   mobileNotebookPicker: {
     title: "ノートブックを切り替え",

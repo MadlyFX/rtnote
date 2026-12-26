@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { headingAnchorKey } from "@/lib/editor-heading-anchor";
 import { buildPublicOutlineTree, collectPublicOutlineParentIds, type PublicOutlineFlatHeading, type PublicOutlineHeading } from "@/lib/public-article-outline";
 
 const HEADING_SELECTOR = ".tiptap h1, .tiptap h2, .tiptap h3, .tiptap h4, .tiptap h5, .tiptap h6";
@@ -117,7 +118,13 @@ export const PublicArticleOutline = ({
 
     let restoring = true;
     let target: HTMLElement | null = null;
-    try { target = document.getElementById(decodeURIComponent(window.location.hash.slice(1))); } catch { /* Ignore malformed fragments. */ }
+    try {
+      const fragment = decodeURIComponent(window.location.hash.slice(1)).trim();
+      // Links from other notes carry the heading's text rather than its generated id.
+      const key = headingAnchorKey(fragment);
+      const matched = key ? headings.find((heading) => headingAnchorKey(heading.text) === key) : undefined;
+      target = document.getElementById(fragment) ?? (matched ? document.getElementById(matched.id) : null);
+    } catch { /* Ignore malformed fragments. */ }
     if (target && containerRef.current?.contains(target)) jumpTargetRef.current = target.id;
     const stopRestoring = () => { restoring = false; };
     const resumeTracking = (event: Event) => {

@@ -2851,6 +2851,13 @@ export const zhTW = {
     loading: "正在搜尋筆記...",
     close: "關閉引用筆記",
     openHint: "按住 {{modifier}} 點選連結即可開啟。如需改為單擊開啟，請前往個人中心 → 編輯器關閉此選項",
+    chooseSection: "選擇章節",
+    searchSectionPlaceholder: "篩選目前筆記的標題章節",
+    wholeNote: "整篇筆記（頂部）",
+    loadingHeadings: "正在載入章節...",
+    noHeadings: "此筆記暫無標題章節",
+    emptyHeadings: "沒有符合的標題章節",
+    backToNotes: "返回筆記列表",
   },
   mobileNotebookPicker: {
     title: "切換筆記本",

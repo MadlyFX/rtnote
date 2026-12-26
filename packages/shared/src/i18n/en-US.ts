@@ -2831,6 +2831,13 @@ export const enUS = {
     loading: "Searching notes...",
     close: "Close note picker",
     openHint: "Hold {{modifier}} and click to open the link. To open links with a single click, turn this option off in Profile → Editor",
+    chooseSection: "Choose section",
+    searchSectionPlaceholder: "Filter headings in this note",
+    wholeNote: "Whole note (top)",
+    loadingHeadings: "Loading headings...",
+    noHeadings: "No headings in this note yet",
+    emptyHeadings: "No matching headings",
+    backToNotes: "Back to notes",
   },
   mobileNotebookPicker: {
     title: "Switch notebook",

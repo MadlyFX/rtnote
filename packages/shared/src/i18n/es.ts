@@ -2975,7 +2975,14 @@ export const es = {
     "empty": "No se encontraron notas",
     "loading": "Buscando notas...",
     "close": "Cerrar selector de notas",
-    "openHint": "Mantén presionado {{modifier}} y haz clic para abrir el enlace. Para abrir enlaces con un solo clic, desactiva esta opción en Perfil → Editor"
+    "openHint": "Mantén presionado {{modifier}} y haz clic para abrir el enlace. Para abrir enlaces con un solo clic, desactiva esta opción en Perfil → Editor",
+    "chooseSection": "Elegir sección",
+    "searchSectionPlaceholder": "Filtrar encabezados de esta nota",
+    "wholeNote": "Nota completa (inicio)",
+    "loadingHeadings": "Cargando encabezados...",
+    "noHeadings": "Esta nota aún no tiene encabezados",
+    "emptyHeadings": "No hay encabezados coincidentes",
+    "backToNotes": "Volver a las notas"
   },
   "mobileNotebookPicker": {
     "title": "Cambiar de libreta",

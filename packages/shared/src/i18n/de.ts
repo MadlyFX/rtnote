@@ -2975,7 +2975,14 @@ export const de = {
     "empty": "Keine Notizen gefunden",
     "loading": "Notizen werden gesucht...",
     "close": "Notizauswahl schließen",
-    "openHint": "Halten Sie {{modifier}} gedrückt und klicken Sie, um den Link zu öffnen. Um Links mit einem Klick zu öffnen, deaktivieren Sie diese Option unter Profil → Editor"
+    "openHint": "Halten Sie {{modifier}} gedrückt und klicken Sie, um den Link zu öffnen. Um Links mit einem Klick zu öffnen, deaktivieren Sie diese Option unter Profil → Editor",
+    "chooseSection": "Abschnitt wählen",
+    "searchSectionPlaceholder": "Überschriften in dieser Notiz filtern",
+    "wholeNote": "Ganze Notiz (Anfang)",
+    "loadingHeadings": "Überschriften werden geladen...",
+    "noHeadings": "Diese Notiz enthält noch keine Überschriften",
+    "emptyHeadings": "Keine passenden Überschriften",
+    "backToNotes": "Zurück zu den Notizen"
   },
   "mobileNotebookPicker": {
     "title": "Notizbuch wechseln",

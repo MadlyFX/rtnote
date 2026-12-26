@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { collectMemoLinkIds, createMemoLinkHref, parseMemoLinkHref } from "./note-links.ts";
+import {
+  collectMemoLinkIds,
+  createMemoLinkHref,
+  extractDocHeadingAnchors,
+  parseMemoLinkHref,
+  parseMemoLinkTarget,
+} from "./note-links.ts";
 import { docToMarkdown, markdownToDoc } from "./content.ts";
 
 describe("stable memo links", () => {
@@ -42,5 +48,43 @@ describe("stable memo links", () => {
     const doc = markdownToDoc("[Project](#memo=memo_project) and [Project copy](#memo=memo_project) and [To-do](#memo=memo_todo)");
 
     expect(collectMemoLinkIds(doc)).toEqual(["memo_project", "memo_todo"]);
+  });
+
+  describe("links to a heading", () => {
+    // The parser shipped before heading links, copied from 726d5a11.
+    const releasedParser = (href) => {
+      const hash = href.includes("#") ? href.slice(href.lastIndexOf("#")) : href;
+      return hash.startsWith("#memo=") ? decodeURIComponent(hash.slice("#memo=".length)) : null;
+    };
+    const heading = "1) C++ & \"setup\" #memo=x (caf\u00e9)";
+
+    test("round trip the heading and still open the note in released clients", () => {
+      const href = createMemoLinkHref("memo_guide", heading);
+      expect(parseMemoLinkTarget(href)).toEqual({ memoId: "memo_guide", heading });
+      expect(parseMemoLinkHref(href)).toBe("memo_guide");
+      expect(releasedParser(href)).toBe("memo_guide");
+      expect(createMemoLinkHref("memo_guide", "  ")).toBe("#memo=memo_guide");
+    });
+
+    test("read plain, resolved and malformed links", () => {
+      expect(parseMemoLinkTarget("#memo=memo_a")).toEqual({ memoId: "memo_a", heading: null });
+      expect(parseMemoLinkTarget("https://notes.example/?heading=Intro#memo=memo_a")).toEqual({ memoId: "memo_a", heading: "Intro" });
+      expect(parseMemoLinkTarget("/?heading=%E0%A4%A#memo=memo_a")).toEqual({ memoId: "memo_a", heading: null });
+      expect(parseMemoLinkTarget("/?heading=Intro")).toBeNull();
+    });
+
+    test("survive Markdown", () => {
+      const href = createMemoLinkHref("memo_guide", heading);
+      const doc = markdownToDoc(`[Guide](${href})`);
+      expect(doc.content[0].content[0].marks[0].attrs.href).toBe(href);
+      expect(docToMarkdown(doc)).toBe(`[Guide](${href})`);
+      expect(collectMemoLinkIds(doc)).toEqual(["memo_guide"]);
+    });
+
+    test("offer the note's headings in reading order", () => {
+      expect(extractDocHeadingAnchors(markdownToDoc("# One **bold**\n\ntext\n\n##  \n\n> ### Quoted"))).toEqual([
+        { level: 1, text: "One bold" }, { level: 3, text: "Quoted" },
+      ]);
+    });
   });
 });

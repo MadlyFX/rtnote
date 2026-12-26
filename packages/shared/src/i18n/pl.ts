@@ -2841,6 +2841,13 @@ export const pl = {
     loading: "Wyszukiwanie notatek...",
     close: "Zamknij wybór notatki",
     openHint: "Przytrzymaj {{modifier}} i kliknij, aby otworzyć link. Aby otwierać linki jednym kliknięciem, wyłącz tę opcję w Profil → Edytor",
+    chooseSection: "Wybierz sekcję",
+    searchSectionPlaceholder: "Filtruj nagłówki w tej notatce",
+    wholeNote: "Cała notatka (początek)",
+    loadingHeadings: "Ładowanie nagłówków...",
+    noHeadings: "Ta notatka nie ma jeszcze nagłówków",
+    emptyHeadings: "Brak pasujących nagłówków",
+    backToNotes: "Wróć do notatek",
   },
   mobileNotebookPicker: {
     title: "Przełącz notatnik",

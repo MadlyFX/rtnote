@@ -2975,7 +2975,14 @@ export const fr = {
     empty: "Aucune note trouvée",
     loading: "Recherche de notes en cours...",
     close: "Fermer le sélecteur de notes",
-    openHint: "Maintenez {{modifier}} et cliquez pour ouvrir le lien. Pour ouvrir les liens d'un simple clic, désactivez cette option dans Profil → Éditeur"
+    openHint: "Maintenez {{modifier}} et cliquez pour ouvrir le lien. Pour ouvrir les liens d'un simple clic, désactivez cette option dans Profil → Éditeur",
+    chooseSection: "Choisir une section",
+    searchSectionPlaceholder: "Filtrer les titres de cette note",
+    wholeNote: "Note entière (début)",
+    loadingHeadings: "Chargement des titres...",
+    noHeadings: "Cette note ne contient aucun titre",
+    emptyHeadings: "Aucun titre correspondant",
+    backToNotes: "Retour aux notes"
   },
   mobileNotebookPicker: {
     title: "Changer de carnet",

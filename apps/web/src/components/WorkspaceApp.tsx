@@ -450,7 +450,7 @@ export const WorkspaceApp = ({
     options?: PluginPanelOpenOptions;
   } | null>(null);
   const pluginNavigationRequestIdRef = useRef(0);
-  const [pluginNavigationRequest, setPluginNavigationRequest] = useState<{ id: number; noteId: string; search: string } | null>(null);
+  const [pluginNavigationRequest, setPluginNavigationRequest] = useState<{ id: number; noteId: string; search?: string; heading?: string | null } | null>(null);
 
   useEffect(() => pluginHost.setPanelAdapter({
     openPanel(pluginId, panelId, options) {
@@ -2627,7 +2627,7 @@ export const WorkspaceApp = ({
     setActivePane("editor");
   }, [clearMemoSelection, clearPendingCreatedMemo, focusDetachedMemo, navigateWorkspaceHome, setSelectedMemoId, setSelectedNotebookId]);
 
-  const handleOpenPluginNote = useCallback((memoId: string, notebookId: string, options?: { search?: string }) => {
+  const handleOpenPluginNote = useCallback((memoId: string, notebookId: string, options?: { search?: string; heading?: string | null }) => {
     focusDetachedMemo(memoId);
     setRequestedPluginPanel(null);
     navigateWorkspaceHome();
@@ -2644,9 +2644,14 @@ export const WorkspaceApp = ({
     pendingQuickSwitcherMemoIdRef.current = memoId;
     setSelectedMemoId(memoId);
     setActivePane("editor");
-    if (options?.search) {
+    if (options?.search || options?.heading) {
       pluginNavigationRequestIdRef.current += 1;
-      setPluginNavigationRequest({ id: pluginNavigationRequestIdRef.current, noteId: memoId, search: options.search });
+      setPluginNavigationRequest({
+        id: pluginNavigationRequestIdRef.current,
+        noteId: memoId,
+        ...(options.search ? { search: options.search } : {}),
+        ...(options.heading ? { heading: options.heading } : {}),
+      });
     } else {
       setPluginNavigationRequest(null);
     }
@@ -2658,9 +2663,9 @@ export const WorkspaceApp = ({
       route.pathname, route.search, memoView, selectedNotebookId, selectedMemoId,
       selectedTag, search, memoFilterMode, activePane, rightView,
     ]),
-    onOpen: (memo) => {
+    onOpen: (memo, options) => {
       cacheMemoDetail(queryClient, memo, "notebook");
-      handleOpenPluginNote(memo.id, memo.notebookId);
+      handleOpenPluginNote(memo.id, memo.notebookId, options?.heading ? { heading: options.heading } : undefined);
     },
     onError: () => setAppNoticeDialog({
       title: t("memoList.openMemo"),
@@ -2838,9 +2843,11 @@ export const WorkspaceApp = ({
         void bridge.sidecarRequest("storage.backup", {});
       }
       if (command.startsWith("open-memo:")) {
-        const memoId = command.slice("open-memo:".length);
+        // The desktop app encodes the heading, so it always decodes.
+        const [memoId, encodedHeading] = command.slice("open-memo:".length).split("#");
+        const heading = encodedHeading ? decodeURIComponent(encodedHeading) : null;
         if (memoId) {
-          void handleOpenLinkedMemo(memoId);
+          void handleOpenLinkedMemo(memoId, heading ? { heading } : undefined);
         }
       }
     });
