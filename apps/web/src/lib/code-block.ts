@@ -4,7 +4,7 @@ import type { Editor } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { MermaidCodeBlock } from "@/components/MermaidCodeBlock";
 import { NoteProperties } from "@/components/editor/NoteProperties";
-import { FRONT_MATTER_LANGUAGE } from "@rtnote/shared";
+import { FRONT_MATTER_LANGUAGE, renderCodeBlockMarkdown } from "@rtnote/shared";
 import { createElement } from "react";
 
 export const codeBlockLowlight = createCodeBlockLowlight();
@@ -25,6 +25,8 @@ export const selectCurrentCodeBlockContent = (editor: Editor) => {
 };
 
 export const RTNoteCodeBlock = CodeBlockLowlight.extend({
+  renderMarkdown: renderCodeBlockMarkdown,
+
   addKeyboardShortcuts() {
     return {
       ...this.parent?.(),

@@ -71,6 +71,7 @@ export {
 } from "./diagram-reader";
 
 export { attachDiagramScroll } from "./diagram-scroll";
+export * from "./code-block-markdown";
 export * from "./front-matter";
 
 export * from "./poster";

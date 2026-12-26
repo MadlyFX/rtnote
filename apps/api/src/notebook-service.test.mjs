@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { globSync, readFileSync } from "node:fs";
 import { createSelfHostedStorageAdapter } from "./self-hosted-storage-adapter.ts";
-import { deleteNotebookRecord, isInboxNotebook, updateNotebookRecord } from "./notebook-service.ts";
+import { createNotebookRecord, deleteNotebookRecord, isInboxNotebook, updateNotebookRecord } from "./notebook-service.ts";
 import { workspaceInboxId } from "./workspace-provisioning.ts";
 import { LEGACY_INBOX_NOTEBOOK_NAMES } from "@rtnote/shared/rtnote-legacy-values";
 
@@ -28,6 +28,9 @@ const createFixture = () => {
     INSERT INTO notebooks (id, workspace_id, name, slug, is_deleted, created_at, updated_at) VALUES
       ('ws_1_inbox', 'ws_1', 'Inbox', 'inbox', 0, '2026-09-10T00:00:00.000Z', '2026-09-10T00:00:00.000Z'),
       ('nb_notes', 'ws_1', 'Notes', 'notes', 0, '2026-09-10T00:00:00.000Z', '2026-09-10T00:00:00.000Z');
+    CREATE UNIQUE INDEX idx_notebooks_one_active_inbox
+      ON notebooks(workspace_id)
+      WHERE is_deleted = 0 AND slug = 'inbox';
   `);
   return { sqlite, db: createSelfHostedStorageAdapter(sqlite, "/tmp/rtnote-notebook-service-test-unused").db };
 };
@@ -219,6 +222,25 @@ describe("notebook identity", () => {
       expect(sqlite.query("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       sqlite.close();
+    }
+  });
+
+  test("disambiguates user notebooks named inbox so they do not collide with the workspace inbox", async () => {
+    const fixture = createFixture();
+    try {
+      const first = await createNotebookRecord(fixture.db, "ws_1", { name: "inbox" }, actor);
+      const nested = await createNotebookRecord(fixture.db, "ws_1", { name: "Inbox", parentId: "nb_notes" }, actor);
+      const renamed = await updateNotebookRecord(fixture.db, "ws_1", "nb_notes", { name: "Inbox" }, actor);
+
+      expect(first).toMatchObject({ name: "inbox", slug: "inbox-2" });
+      expect(nested).toMatchObject({ name: "Inbox", parentId: "nb_notes", slug: "inbox-2" });
+      expect(renamed).toMatchObject({ id: "nb_notes", name: "Inbox", slug: "inbox-2" });
+      expect(isInboxNotebook(first, "ws_1")).toBe(false);
+      expect(isInboxNotebook(nested, "ws_1")).toBe(false);
+      expect(isInboxNotebook(renamed, "ws_1")).toBe(false);
+      await expect(deleteNotebookRecord(fixture.db, "ws_1", first.id, actor)).resolves.toBeUndefined();
+    } finally {
+      fixture.sqlite.close();
     }
   });
 
