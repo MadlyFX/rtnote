@@ -38,6 +38,7 @@
     "./mobile-editor": "./src/mobile-editor.ts",
     "./mobile-editor-baseline": "./src/mobile-editor-baseline.ts",
     "./mobile-tap-to-edit": "./src/mobile-tap-to-edit.ts",
+    "./mobile-slash-menu": "./src/mobile-slash-menu.ts",
     "./mobile-format-panel": "./src/mobile-format-panel.ts",
     "./mobile-ui": "./src/mobile-ui.ts",
     "./note-image-card": "./src/note-image-card.ts",

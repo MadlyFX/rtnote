@@ -4,6 +4,7 @@ import type { MobileEditorCopy } from "./mobile-editor";
 export const MOBILE_EDITOR_COPY_JA: MobileEditorCopy = {
   placeholder: "書き始める...",
   toolbar: "エディタのツールバー",
+  slashMenu: "ブロックを挿入",
   actions: {
     undo: "元に戻す",
     redo: "やり直す",
@@ -16,6 +17,13 @@ export const MOBILE_EDITOR_COPY_JA: MobileEditorCopy = {
     decreaseListIndent: "リストの階層を下げる（Shift + Tab）",
     blockquote: "引用",
     horizontalRule: "区切り線",
+    heading1: "見出し 1",
+    heading2: "見出し 2",
+    heading3: "見出し 3",
+    orderedList: "番号付きリスト",
+    codeBlock: "コードブロック",
+    table: "表",
+    details: "折りたたみ",
     format: "書式",
   },
   imageScale: "画像の表示サイズ",

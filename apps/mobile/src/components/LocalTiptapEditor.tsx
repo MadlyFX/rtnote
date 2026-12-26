@@ -36,6 +36,7 @@ import {
 } from "@rtnote/shared";
 import { createRTNoteMathematics } from "@rtnote/shared/mathematics";
 import { createMobileFormatPanel, getMobileCaptionPlaceholder, type MobileFormatPanel } from "@rtnote/shared/mobile-format-panel";
+import { createMobileSlashMenu, type MobileSlashMenu } from "@rtnote/shared/mobile-slash-menu";
 import { NATIVE_VOICE_MEMO_CSS, createNativeVoiceMemoExtension } from "@rtnote/shared/native-voice-memo";
 import {
   NEW_IMAGE_WIDTH_PERCENT,
@@ -54,7 +55,9 @@ import {
   getMobileEditorCopy,
   type MobileEditorLocale,
   getMobileEditorPlaceholder,
+  executeMobileBlockAction,
   getMobileEditorToolbarActionLabel,
+  getMobileEditorToolbarActiveState,
   getMobileEditorToolbarLabel,
   type MobileEditorToolbarActionId,
 } from "@rtnote/shared/mobile-editor";
@@ -610,6 +613,8 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
   const searchStateRef = useRef({ activeIndex: -1, query: "" });
   const [formatPanelOpen, setFormatPanelOpen] = useState(false);
   const formatPanelRef = useRef<MobileFormatPanel | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const slashMenuRef = useRef<MobileSlashMenu | null>(null);
   const outlineItemsRef = useRef<MobileOutlineItem[]>([]);
   const outlineActivePosRef = useRef<number | null>(null);
   const outlineScrollPausedUntilRef = useRef(0);
@@ -1534,11 +1539,7 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
 
   const toolbarState = useEditorState({
     editor,
-    selector: ({ editor: activeEditor }) =>
-      (activeEditor?.isActive("bold") ? MOBILE_EDITOR_ACTIVE_FLAGS.bold : 0) |
-      (activeEditor?.isActive("bulletList") ? MOBILE_EDITOR_ACTIVE_FLAGS.bulletList : 0) |
-      (activeEditor?.isActive("taskList") ? MOBILE_EDITOR_ACTIVE_FLAGS.taskList : 0) |
-      (activeEditor?.isActive("blockquote") ? MOBILE_EDITOR_ACTIVE_FLAGS.blockquote : 0),
+    selector: ({ editor: activeEditor }) => getMobileEditorToolbarActiveState(activeEditor),
   });
   const historyState = useEditorState({
     editor,
@@ -1573,17 +1574,52 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
     }
   };
 
+  const recordVoiceMemo = () => {
+    if (isViewer || !editor || !onRecordVoiceMemoRef.current) return;
+    void onRecordVoiceMemoRef.current();
+  };
+  const slashActionsRef = useRef({ insertImage, recordVoiceMemo });
+  slashActionsRef.current = { insertImage, recordVoiceMemo };
+  const canPickImage = Boolean(props.onPickImage);
+  const canRecordVoiceMemo = Boolean(props.onRecordVoiceMemo);
+
+  // The "/" menu is shared with iOS and built from DOM, like the Format sheet.
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!editor || editor.isDestroyed || isViewer || !shell) return;
+    const menu = createMobileSlashMenu({
+      editor,
+      container: shell,
+      getLocale: () => props.locale,
+      isDark: () => props.theme === "dark",
+      onPickImage: canPickImage ? () => void slashActionsRef.current.insertImage() : undefined,
+      onRecordVoiceMemo: canRecordVoiceMemo ? () => slashActionsRef.current.recordVoiceMemo() : undefined,
+    });
+    slashMenuRef.current = menu;
+    return () => {
+      menu.destroy();
+      if (slashMenuRef.current === menu) slashMenuRef.current = null;
+    };
+  }, [canPickImage, canRecordVoiceMemo, editor, isViewer, props.locale, props.theme]);
+
   const toolbarIcons: Record<MobileEditorToolbarActionId, ReactNode> = {
     undo: <UndoIcon />,
     redo: <RedoIcon />,
     image: <ImagePlusIcon />,
     voiceMemo: <MicIcon />,
     bold: <BoldIcon />,
+    heading1: <HeadingIcon level={1} />,
+    heading2: <HeadingIcon level={2} />,
+    heading3: <HeadingIcon level={3} />,
     bulletList: <ListIcon />,
+    orderedList: <OrderedListIcon />,
     taskList: <ListTodoIcon />,
     increaseListIndent: <ListIndentIncreaseIcon />,
     decreaseListIndent: <ListIndentDecreaseIcon />,
     blockquote: <QuoteIcon />,
+    codeBlock: <CodeBlockIcon />,
+    table: <TableIcon />,
+    details: <DetailsIcon />,
     horizontalRule: <MinusIcon />,
     format: <FormatIcon />,
   };
@@ -1592,22 +1628,29 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
     undo: () => editor?.chain().focus().undo().run(),
     redo: () => editor?.chain().focus().redo().run(),
     image: () => void insertImage(),
-    voiceMemo: () => {
-      if (isViewer || !editor || !onRecordVoiceMemoRef.current) return;
-      void onRecordVoiceMemoRef.current();
+    voiceMemo: recordVoiceMemo,
+    bold: () => executeMobileBlockAction(editor, "bold"),
+    heading1: () => executeMobileBlockAction(editor, "heading1"),
+    heading2: () => executeMobileBlockAction(editor, "heading2"),
+    heading3: () => executeMobileBlockAction(editor, "heading3"),
+    bulletList: () => executeMobileBlockAction(editor, "bulletList"),
+    orderedList: () => executeMobileBlockAction(editor, "orderedList"),
+    taskList: () => executeMobileBlockAction(editor, "taskList"),
+    increaseListIndent: () => executeMobileBlockAction(editor, "increaseListIndent"),
+    decreaseListIndent: () => executeMobileBlockAction(editor, "decreaseListIndent"),
+    blockquote: () => executeMobileBlockAction(editor, "blockquote"),
+    codeBlock: () => executeMobileBlockAction(editor, "codeBlock"),
+    table: () => executeMobileBlockAction(editor, "table"),
+    details: () => executeMobileBlockAction(editor, "details"),
+    horizontalRule: () => executeMobileBlockAction(editor, "horizontalRule"),
+    format: () => {
+      slashMenuRef.current?.close();
+      formatPanelRef.current?.toggle();
     },
-    bold: () => editor?.chain().focus().toggleBold().run(),
-    bulletList: () => editor?.chain().focus().toggleBulletList().run(),
-    taskList: () => editor?.chain().focus().toggleTaskList().run(),
-    increaseListIndent: () => editor?.chain().focus().sinkListItem(activeListItemType).run(),
-    decreaseListIndent: () => editor?.chain().focus().liftListItem(activeListItemType).run(),
-    blockquote: () => editor?.chain().focus().toggleBlockquote().run(),
-    horizontalRule: () => editor?.chain().focus().setHorizontalRule().run(),
-    format: () => formatPanelRef.current?.toggle(),
   };
 
   return (
-    <div className={isViewer ? "rtnote-editor-shell rtnote-viewer-shell" : "rtnote-editor-shell"}>
+    <div ref={shellRef} className={isViewer ? "rtnote-editor-shell rtnote-viewer-shell" : "rtnote-editor-shell"}>
       <style>{getEditorStyles(props.theme, { viewer: isViewer })}</style>
       <style>{NATIVE_VOICE_MEMO_CSS}</style>
       {!isViewer ? (
@@ -1617,6 +1660,7 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
                 key={action.id}
                 active={action.id === "format" ? formatPanelOpen : action.activeFlag > 0 && Boolean(toolbarState & action.activeFlag)}
                 disabled={(action.id === "voiceMemo" && !props.onRecordVoiceMemo)
+                  || (action.id === "table" && Boolean((toolbarState ?? 0) & MOBILE_EDITOR_ACTIVE_FLAGS.table))
                   || (action.id === "undo" && ((historyState ?? 0) & 1) === 0)
                   || (action.id === "redo" && ((historyState ?? 0) & 2) === 0)
                   || (action.id === "increaseListIndent"
@@ -1698,6 +1742,35 @@ const MicIcon = () => (
 const BoldIcon = () => (
   <EditorIcon size={17} strokeWidth={2.4}>
     <path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" />
+  </EditorIcon>
+);
+
+const HeadingIcon = ({ level }: { level: 1 | 2 | 3 }) => (
+  <span aria-hidden="true" style={{ fontSize: 13, fontWeight: 800, lineHeight: 1 }}>{`H${level}`}</span>
+);
+
+const OrderedListIcon = () => (
+  <EditorIcon size={18} strokeWidth={2.1}>
+    <path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+  </EditorIcon>
+);
+
+const CodeBlockIcon = () => (
+  <EditorIcon size={17} strokeWidth={2.1}>
+    <path d="m8 8-4 4 4 4M16 8l4 4-4 4M13 6l-2 12" />
+  </EditorIcon>
+);
+
+const TableIcon = () => (
+  <EditorIcon size={17} strokeWidth={2.1}>
+    <rect height="16" rx="2" width="18" x="3" y="4" />
+    <path d="M3 10h18M9 4v16M15 4v16" />
+  </EditorIcon>
+);
+
+const DetailsIcon = () => (
+  <EditorIcon size={17} strokeWidth={2.1}>
+    <path d="m6 9 6 6 6-6" />
   </EditorIcon>
 );
 
