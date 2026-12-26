@@ -32,6 +32,13 @@ import {
   type DiagramDocument,
 } from "@rtnote/shared";
 import { clearMobileEditorUndoHistory, type MobileEditorLocale } from "@rtnote/shared/mobile-editor";
+import { createMobileEditorBaseline } from "@rtnote/shared/mobile-editor-baseline";
+import {
+  attachViewerBodyEditGestures,
+  parseMobileBodyFocusTarget,
+  resolveEditorFocusPosition,
+  type MobileBodyFocusTarget,
+} from "@rtnote/shared/mobile-tap-to-edit";
 import { ATTACHMENT_TEXT_PREFIX, LEGACY_ATTACHMENT_PREFIXES } from "@rtnote/shared/rtnote-legacy-values";
 import {
   type NoteImageTheme,
@@ -88,7 +95,8 @@ type BridgeMessage =
   | { type: "loadResource"; requestId: string; source: string }
   | { type: "resourcePress"; targetJson: string }
   | { type: "imagePreview"; source: string; alt: string }
-  | { type: "doubleTap" }
+  | ({ type: "doubleTap" } & MobileBodyFocusTarget)
+  | ({ type: "tapEdit" } & MobileBodyFocusTarget)
   | { type: "pickImage" }
   | { type: "recordVoiceMemo" }
   | { type: "loadAudio"; requestId: string; source: string }
@@ -192,6 +200,8 @@ type ConfigureOptions = {
   locale?: string;
   theme?: "light" | "dark";
   placeholder?: string;
+  tapToEdit?: boolean;
+  autoFocusEnd?: boolean;
 };
 
 const startedAt = performance.now();
@@ -220,6 +230,7 @@ type ImageExportRequest = {
 };
 let mode: "viewer" | "editor" = "viewer";
 let locale: MobileEditorLocale = "en-US";
+let tapToEdit = false;
 // Declared before the editor exists: its toolbar refresh reads the panel state.
 let formatPanel: MobileFormatPanel | null = null;
 let formatPanelLocale: MobileEditorLocale | null = null;
@@ -979,6 +990,39 @@ function resetReaderScroll() {
   syncOutline(true);
 }
 
+function scrollPositionIntoView(position: number, preferredViewportOffsetY?: number) {
+  try {
+    const containerRect = editorEl.getBoundingClientRect();
+    const positionRect = editor.view.coordsAtPos(position);
+    const visualViewport = window.visualViewport;
+    const visibleTop = Math.max(containerRect.top, visualViewport?.offsetTop ?? containerRect.top);
+    const visibleBottom = Math.min(
+      containerRect.bottom,
+      visualViewport ? visualViewport.offsetTop + visualViewport.height : containerRect.bottom,
+    );
+    const padding = 24;
+    if (typeof preferredViewportOffsetY === "number" && Number.isFinite(preferredViewportOffsetY)) {
+      const visibleHeight = Math.max(1, visibleBottom - visibleTop);
+      const desiredOffset = Math.min(
+        Math.max(preferredViewportOffsetY, padding),
+        Math.max(padding, visibleHeight - 40),
+      );
+      const targetTop = editorEl.scrollTop + (positionRect.top - visibleTop) - desiredOffset;
+      editorEl.scrollTo({ behavior: "auto", top: Math.max(0, targetTop) });
+      return;
+    }
+    const isAbove = positionRect.top < visibleTop + padding;
+    const isBelow = positionRect.bottom > visibleBottom - padding;
+    if (!isAbove && !isBelow) return;
+    const targetTop = editorEl.scrollTop + (isAbove
+      ? positionRect.top - visibleTop - padding
+      : positionRect.bottom - visibleBottom + padding);
+    editorEl.scrollTo({ behavior: "auto", top: Math.max(0, targetTop) });
+  } catch {
+    /* ignore transient DOM layout gaps */
+  }
+}
+
 const editor = new Editor({
   element: editorEl,
   extensions: buildExtensions("Start writing…"),
@@ -1010,15 +1054,15 @@ const editor = new Editor({
   },
 });
 
-// Evernote-style viewer shortcut: a deliberate double tap on ordinary note
-// content enters edit mode. Resource controls keep their existing gestures.
-editorEl.addEventListener("dblclick", (event) => {
-  if (mode !== "viewer") return;
-  const target = event.target as HTMLElement | null;
-  if (!target || target.closest("a, button, img, input, textarea, select, .rtnote-image-node")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  post({ type: "doubleTap" });
+// A double tap on ordinary note content opens the editor at that spot, or a
+// single tap when "Tap body to edit" is on. Controls keep their own gestures.
+attachViewerBodyEditGestures({
+  editor,
+  container: editorEl,
+  canTap: () => mode === "viewer" && tapToEdit && !viewerDiagram,
+  canDoubleTap: () => mode === "viewer" && !viewerDiagram,
+  onTap: (target) => post({ type: "tapEdit", ...target }),
+  onDoubleTap: (target) => post({ type: "doubleTap", ...target }),
 });
 
 /**
@@ -1146,8 +1190,14 @@ const serializeEditorMarkdown = (ed: Editor) => {
   return docToMarkdown(restoreNativeEditorContent(ed.getJSON() as TiptapDoc));
 };
 
+// Opening a note is not an edit: see createMobileEditorBaseline.
+const contentBaseline = createMobileEditorBaseline((ed) =>
+  JSON.stringify(restoreNativeEditorContent(ed.getJSON() as TiptapDoc)));
+
 function emitChange(ed: Editor) {
   try {
+    if (contentBaseline.isUntouched(ed)) return;
+    contentBaseline.release();
     const contentJson = JSON.stringify(restoreNativeEditorContent(ed.getJSON() as TiptapDoc));
     const contentMarkdown = serializeEditorMarkdown(ed);
     post({ type: "change", contentMarkdown, contentJson });
@@ -1499,6 +1549,8 @@ export type RTNoteEditorAPI = {
   getMarkdown: () => string;
   getDocument: () => string;
   focusEnd: () => void;
+  focusAtTarget: (target: string | MobileBodyFocusTarget) => void;
+  ensureCaretVisible: () => void;
   flush: () => void;
   exec: (actionId: string) => void;
   beginImageUpload: (uploadId: string, previewDataUrl: string) => void;
@@ -1525,6 +1577,7 @@ const api: RTNoteEditorAPI = {
     const nextMode = opts.mode === "editor" ? "editor" : "viewer";
     const modeChanged = nextMode !== mode;
     mode = nextMode;
+    tapToEdit = mode === "viewer" && Boolean(opts.tapToEdit);
     locale = opts.locale === "zh-CN" || opts.locale === "ja" || opts.locale === "pl" ? opts.locale : "en-US";
     // Configuring a reused WebView is not a document edit. TipTap otherwise emits
     // an update for its old (often empty) body before native pushes the share seed.
@@ -1545,9 +1598,9 @@ const api: RTNoteEditorAPI = {
         element.dataset.placeholder = currentPlaceholder;
       });
     }
-    // Match Evernote-style edit entry: focus the surface when entering editor mode.
-    // Combined with setContent's default end selection, caret lands at document end.
-    if (mode === "editor" && modeChanged) {
+    // Match Evernote-style edit entry: focus the surface when entering editor mode
+    // unless the native runtime owns initial cursor positioning.
+    if (mode === "editor" && modeChanged && opts.autoFocusEnd !== false) {
       requestAnimationFrame(() => {
         try {
           editor.commands.focus("end");
@@ -1590,6 +1643,7 @@ const api: RTNoteEditorAPI = {
     // Keep editability. Do NOT focus("end") here — native re-pushes content on SwiftUI
     // updates while typing; focusing would yank the caret to the document bottom mid-edit.
     editor.setEditable(mode === "editor");
+    contentBaseline.capture(editor);
     clearMobileEditorUndoHistory(editor);
     refreshToolbarState();
     suppressChange = false;
@@ -1611,6 +1665,7 @@ const api: RTNoteEditorAPI = {
       editor.commands.setContent({ type: "doc", content: [{ type: "paragraph" }] });
     }
     editor.setEditable(mode === "editor");
+    contentBaseline.capture(editor);
     clearMobileEditorUndoHistory(editor);
     refreshToolbarState();
     suppressChange = false;
@@ -1647,6 +1702,44 @@ const api: RTNoteEditorAPI = {
       if (dom && typeof dom.focus === "function") {
         dom.focus({ preventScroll: true });
       }
+    } catch {
+      /* ignore */
+    }
+  },
+
+  focusAtTarget(value) {
+    const target = parseMobileBodyFocusTarget(value);
+    if (!target) {
+      api.focusEnd();
+      return;
+    }
+
+    try {
+      const pos = resolveEditorFocusPosition(editor, target);
+      editor.commands.focus(pos, { scrollIntoView: false });
+    } catch {
+      /* ignore */
+    }
+    try {
+      const dom = editor.view?.dom as HTMLElement | undefined;
+      if (dom && typeof dom.focus === "function") {
+        dom.focus({ preventScroll: true });
+      }
+    } catch {
+      /* ignore */
+    }
+    requestAnimationFrame(() => {
+      scrollPositionIntoView(editor.state.selection.head, target.viewportOffsetY);
+    });
+  },
+
+  ensureCaretVisible() {
+    try {
+      const dom = editor.view?.dom as HTMLElement | undefined;
+      if (dom && document.activeElement !== dom && typeof dom.focus === "function") {
+        dom.focus({ preventScroll: true });
+      }
+      scrollPositionIntoView(editor.state.selection.head);
     } catch {
       /* ignore */
     }

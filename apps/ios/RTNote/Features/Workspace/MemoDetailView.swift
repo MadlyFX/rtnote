@@ -875,6 +875,7 @@ struct MemoDetailView: View {
                     locale: env.preferences.apiLocale,
                     theme: colorScheme == .dark ? "dark" : "light",
                     placeholder: env.preferences.t("Start writing…", zh: "开始输入…", pl: "Zacznij pisać…"),
+                    tapToEdit: canTapBodyToEdit(memo),
                     onChange: nil,
                     onResourcePress: { target in
                         resourceTarget = target
@@ -882,8 +883,11 @@ struct MemoDetailView: View {
                     onImagePreview: { source, alt in
                         imagePreview = (source, alt)
                     },
-                    onDoubleTap: blocksRichTextEdit(memo) ? nil : {
-                        onEdit(memo.id, .body)
+                    onDoubleTap: memo.isDeleted || blocksRichTextEdit(memo) ? nil : { target in
+                        onEdit(memo.id, target.map { MemoEditInitialFocus.bodyAt($0) } ?? .body)
+                    },
+                    onTapToEdit: !canTapBodyToEdit(memo) ? nil : { target in
+                        onEdit(memo.id, target.map { MemoEditInitialFocus.bodyAt($0) } ?? .body)
                     },
                     onPickImage: nil,
                     onSearchResult: { count, index in
@@ -1058,6 +1062,11 @@ struct MemoDetailView: View {
 
     private func isInfographic(_ memo: MemoDetail) -> Bool {
         memo.contentMarkdown.contains("<!-- rtnote-infographic-v1:")
+    }
+
+    /// Single tap to edit is opt-in and never applies to notes that are put away.
+    private func canTapBodyToEdit(_ memo: MemoDetail) -> Bool {
+        env.preferences.tapBodyToEdit && !memo.isDeleted && !memo.isArchived && !blocksRichTextEdit(memo)
     }
 
     private func blocksRichTextEdit(_ memo: MemoDetail) -> Bool {
