@@ -3,7 +3,7 @@ import { useNoteImport } from "@/lib/note-import/use-note-import";
 import { NotebookAppearanceDialog } from "./dialogs/NotebookAppearanceDialog";
 import { getRecentNotebookUpdate, getStartupNotebookTarget, resolveStartupNotebook, type StartupNotebookPreference } from "@rtnote/shared";
 import { readStartupNotebookState, rememberWorkspaceNotebook, saveStartupNotebookPreference } from "@/lib/startup-notebook-preference";
-import type { NotebookUpdateInput } from "@rtnote/shared";
+import { excludedNotebookIds, resolveMemoListScope, type NotebookUpdateInput } from "@rtnote/shared";
 import { startPosterClientRenderer } from "@/lib/poster-client-render";
 import {
   Suspense,
@@ -91,7 +91,7 @@ import {
 } from "@/lib/app-helpers";
 import { useBrowserBackLayer } from "@/lib/app-hooks";
 import { createFocusFullscreen } from "@/lib/focus-fullscreen";
-import { sortTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
+import { refreshMemoSummaryInLists, sortTitleMemoSummaries, updateMemoSummaryInLists } from "@/lib/memo-list-cache";
 import {
   cacheMemoDetail,
   evictIdleMemoDetails,
@@ -1157,12 +1157,31 @@ export const WorkspaceApp = ({
     () => (selectedNotebookId && !selectedTag ? getNotebookScopeIds(notebooks, selectedNotebookId, showDescendantNotes) : []),
     [notebooks, selectedNotebookId, selectedTag, showDescendantNotes]
   );
+  const listScope = resolveMemoListScope({
+    scope: memoView === "notebook" ? "all-notes" : undefined,
+    notebookId: selectedNotebookId, q: search, tag: selectedTag,
+  });
+  const hiddenNotebookIds = useMemo(() => excludedNotebookIds("all-notes", notebooks), [notebooks]);
+  const hiddenNotebookKey = JSON.stringify(hiddenNotebookIds);
+  useEffect(() => {
+    if (!notebooksQuery.isSuccess) return;
+    queryClient.removeQueries({
+      queryKey: ["memos"], type: "inactive",
+      predicate: ({ queryKey }) => queryKey[8] === "all-notes" && JSON.stringify(queryKey[9]) !== hiddenNotebookKey,
+    });
+  }, [hiddenNotebookKey, notebooksQuery.isSuccess, queryClient]);
+
   const memosQuery = useInfiniteQuery({
     // Repository reads can resolve from IndexedDB without a network request.
     networkMode: "offlineFirst",
-    queryKey: ["memos", memoView, selectedNotebookId, search, memoFilterMode, memoSortMode, selectedNotebookScopeIds, selectedTag],
+    // memo-list-cache reads this key by position.
+    queryKey: [
+      "memos", memoView, selectedNotebookId, search, memoFilterMode, memoSortMode, selectedNotebookScopeIds, selectedTag,
+      listScope, listScope ? hiddenNotebookIds : undefined,
+    ],
     enabled: !startupNotebookTarget,
     queryFn: ({ pageParam }) => repository.listMemos({
+        scope: listScope,
         includeTotal: !pageParam,
         cursor: pageParam,
         notebookId: memoView === "notebook" && !selectedTag ? selectedNotebookId : null,
@@ -1241,6 +1260,12 @@ export const WorkspaceApp = ({
   }, [showDescendantNotes, clearMemoSelection, clearPendingMemoSelection]);
 
   useEffect(() => {
+    // Bulk actions must not reach notes that just left All notes. A direct
+    // notebook view still lists them, so its selection stays.
+    if (listScope) clearMemoSelection();
+  }, [hiddenNotebookKey, listScope, clearMemoSelection]);
+
+  useEffect(() => {
     if (!rendererRecoveryMode) return;
     // One safe start is enough: a later refresh must not land here again.
     clearRendererRecoveryRequired();
@@ -1283,7 +1308,7 @@ export const WorkspaceApp = ({
         accepted = true;
       }
       if (accepted) {
-        updateMemoSummaryInLists(queryClient, memoToSummary(memo));
+        refreshMemoSummaryInLists(queryClient, memoToSummary(memo));
       }
     };
 
@@ -1305,6 +1330,7 @@ export const WorkspaceApp = ({
   });
 
   const updateNotebookMutation = useMutation({
+    networkMode: "always",
     mutationFn: ({
       notebookId,
       payload,
@@ -1312,9 +1338,12 @@ export const WorkspaceApp = ({
       notebookId: string;
       payload: NotebookUpdateInput;
     }) => repository.updateNotebook(notebookId, payload),
-    onSuccess: async (data) => {
-      if (data?.notebook) {
-        await putLocalNotebook(localDataScope, data.notebook);
+    onSuccess: async (data, { payload }) => {
+      if (payload.hiddenFromAllNotes !== undefined) {
+        queryClient.setQueryData<{ notebooks: Notebook[] }>(["notebooks"], (current) => current && ({
+          notebooks: current.notebooks.map((book) => book.id === data.notebook.id
+            ? { ...book, hiddenFromAllNotes: data.notebook.hiddenFromAllNotes } : book),
+        }));
       }
       await queryClient.invalidateQueries({ queryKey: ["notebooks"] });
     },
@@ -1731,6 +1760,19 @@ export const WorkspaceApp = ({
 
   const handleRenameNotebook = (notebook: Notebook) => {
     setNotebookNameDialog({ mode: "rename", notebook });
+  };
+
+  const handleToggleAllNotes = async (notebook: Notebook) => {
+    const hiddenFromAllNotes = !notebook.hiddenFromAllNotes;
+    const title = t(hiddenFromAllNotes ? "notebookTree.hideFromAllNotes" : "notebookTree.showInAllNotes");
+    if (listScope && hiddenFromAllNotes && selectedMemo?.notebookId === notebook.id
+      && pendingEditorSaveRef.current && !await pendingEditorSaveRef.current()) {
+      setAppNoticeDialog({ title, description: t("notebookTree.noteSaveFailed") });
+      return;
+    }
+    updateNotebookMutation.mutate({ notebookId: notebook.id, payload: { hiddenFromAllNotes } }, {
+      onError: () => setAppNoticeDialog({ title, description: t("notebookTree.visibilitySaveFailed") }),
+    });
   };
 
   const handleSubmitNotebookName = (name: string) => {
@@ -3500,6 +3542,7 @@ export const WorkspaceApp = ({
                   onCreateNotebook={handleCreateNotebook}
                   onRenameNotebook={handleRenameNotebook}
                   onEditNotebookAppearance={setAppearanceNotebook}
+                  onToggleAllNotes={handleToggleAllNotes}
                   onDeleteNotebook={handleDeleteNotebook}
                   onMoveNotebook={handleMoveNotebook}
                   onMoveMemos={handleMoveDraggedMemos}

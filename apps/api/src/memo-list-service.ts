@@ -9,10 +9,12 @@ import {
   getInfographicSummary,
   getPosterSummary,
   getTableSummary,
+  resolveMemoListScope,
   type MemoSummary,
 } from "@rtnote/shared";
 import { isMemoTitleBackfillPending } from "./memo-title-backfill";
 import { clampNumber, parseJsonArray } from "./entity-utils";
+import { allNotesHiddenIdsSql } from "./notebook-service";
 import type { DatabaseAdapter } from "./storage-contract";
 
 export type MemoSummaryRow = {
@@ -52,6 +54,9 @@ type MemoListCursor = {
 
 export type ListMemosInput = {
   workspaceId: string;
+  /** "all-notes" leaves out the notebooks this user hid from All notes. */
+  scope?: string;
+  userId?: string;
   includeTotal?: boolean;
   notebookId?: string;
   includeNotebookDescendants?: boolean;
@@ -202,6 +207,11 @@ export const listMemos = async (
   const titleSelect = natural ? "f.sort_key, " : "";
   const baseConditions = ["m.workspace_id = ?", deletedClause];
   const baseBinds: unknown[] = [input.workspaceId];
+
+  if (input.userId && resolveMemoListScope({ scope: input.scope, notebookId, q: query, tag, trash: includeTrash })) {
+    baseConditions.push(`m.notebook_id NOT IN (${allNotesHiddenIdsSql})`);
+    baseBinds.push(input.userId);
+  }
 
   if (notebookId) {
     if (input.includeNotebookDescendants) {

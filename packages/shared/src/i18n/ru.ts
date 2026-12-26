@@ -834,6 +834,10 @@ export const ru = {
     },
   },
   notebookTree: {
+    hideFromAllNotes: "Скрыть из «Всех заметок»",
+    showInAllNotes: "Показать во «Всех заметках»",
+    visibilitySaveFailed: "Не удалось сохранить настройки видимости блокнота.",
+    noteSaveFailed: "Не удалось сохранить открытую заметку. Сохраните её перед тем, как скрыть блокнот.",
     dragNotebook: "Переместить блокнот «{{name}}»",
     expandCollapse: "Развернуть/свернуть",
     collapse: "Свернуть {{name}}",

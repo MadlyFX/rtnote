@@ -834,6 +834,10 @@ export const zhCN = {
     },
   },
   notebookTree: {
+    hideFromAllNotes: "从全部笔记中隐藏",
+    showInAllNotes: "在全部笔记中显示",
+    visibilitySaveFailed: "无法保存笔记本的显示设置。",
+    noteSaveFailed: "当前笔记未能保存，请保存后再隐藏此笔记本。",
     dragNotebook: "移动笔记本「{{name}}」",
     expandCollapse: "展开/折叠",
     collapse: "收起 {{name}}",

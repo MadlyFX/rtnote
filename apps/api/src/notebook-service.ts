@@ -8,6 +8,15 @@ import { isInboxNotebook, workspaceInboxId } from "./workspace-provisioning";
 
 export { isInboxNotebook, workspaceInboxId } from "./workspace-provisioning";
 
+export const allNotesHiddenIdsSql = "SELECT notebook_id FROM all_notes_hidden_notebooks WHERE user_id = ?";
+
+export const notebookPreferenceUser = (actor: AuditActor) =>
+  actor.actorType === "user" ? actor.actorId ?? "local" : undefined;
+
+export const notebookVisibility = (userId: string | undefined) => userId
+  ? { select: `n.id IN (${allNotesHiddenIdsSql}) AS hidden_from_all_notes,`, binds: [userId] }
+  : { select: "", binds: [] };
+
 /** SQL identity for the workspace inbox: stable id first, slug as a fallback. */
 export const inboxNotebookIdentitySql = (alias: string) =>
   `(${alias}.id = ${alias}.workspace_id || '_inbox' OR ${alias}.id = 'nb_inbox' OR ${alias}.slug = 'inbox')`;
@@ -24,6 +33,7 @@ export type NotebookRow = {
   is_bold?: number;
   icon_inverted?: number;
   row_inverted?: number;
+  hidden_from_all_notes?: number;
   sort_order: number;
   memo_count: number | null;
   last_memo_updated_at: string | null;
@@ -43,6 +53,7 @@ export const mapNotebook = (row: NotebookRow): Notebook => ({
   isBold: row.is_bold === 1,
   iconInverted: row.icon_inverted === 1,
   rowInverted: row.row_inverted === 1,
+  ...(row.hidden_from_all_notes === undefined ? {} : { hiddenFromAllNotes: row.hidden_from_all_notes === 1 }),
   sortOrder: row.sort_order,
   memoCount: row.memo_count ?? 0,
   lastMemoUpdatedAt: row.last_memo_updated_at,
@@ -50,8 +61,9 @@ export const mapNotebook = (row: NotebookRow): Notebook => ({
   updatedAt: row.updated_at,
 });
 
-export const notebookSelectSql = (tail: string) => `
+export const notebookSelectSql = (tail: string, visibility?: ReturnType<typeof notebookVisibility>) => `
   SELECT n.id,
+         ${visibility?.select ?? ""}
          n.parent_id,
          n.name,
          n.slug,
@@ -72,16 +84,22 @@ export const notebookSelectSql = (tail: string) => `
   ${tail}
 `;
 
-export const listNotebooks = async (db: DatabaseAdapter, workspaceId: string): Promise<Notebook[]> => {
+export const listNotebooks = async (
+  db: DatabaseAdapter,
+  workspaceId: string,
+  userId?: string,
+): Promise<Notebook[]> => {
+  const visibility = notebookVisibility(userId);
   const rows = await db
     .prepare(
       notebookSelectSql(
         `WHERE n.workspace_id = ? AND n.is_deleted = 0
          GROUP BY n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at
-         ORDER BY n.parent_id IS NOT NULL, n.sort_order ASC, n.name ASC`
+         ORDER BY n.parent_id IS NOT NULL, n.sort_order ASC, n.name ASC`,
+        visibility,
       )
     )
-    .bind(workspaceId).all<NotebookRow>();
+    .bind(...visibility.binds, workspaceId).all<NotebookRow>();
 
   return rows.results.map(mapNotebook);
 };
@@ -148,15 +166,22 @@ export const resolveNotebookPath = async (db: DatabaseAdapter, workspaceId: stri
   };
 };
 
-export const getNotebook = async (db: DatabaseAdapter, workspaceId: string, id: string): Promise<Notebook | null> => {
+export const getNotebook = async (
+  db: DatabaseAdapter,
+  workspaceId: string,
+  id: string,
+  userId?: string,
+): Promise<Notebook | null> => {
+  const visibility = notebookVisibility(userId);
   const row = await db
     .prepare(
       notebookSelectSql(
         `WHERE n.id = ? AND n.workspace_id = ? AND n.is_deleted = 0
-         GROUP BY n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at`
+         GROUP BY n.id, n.parent_id, n.name, n.slug, n.icon, n.color, n.text_color, n.color_target, n.is_bold, n.icon_inverted, n.row_inverted, n.sort_order, n.created_at, n.updated_at`,
+        visibility,
       )
     )
-    .bind(id, workspaceId)
+    .bind(...visibility.binds, id, workspaceId)
     .first<NotebookRow>();
 
   return row ? mapNotebook(row) : null;
@@ -208,7 +233,7 @@ export const createNotebookRecord = async (
     }),
   ]);
 
-  const notebook = await getNotebook(db, workspaceId, id);
+  const notebook = await getNotebook(db, workspaceId, id, notebookPreferenceUser(actor));
 
   if (!notebook) {
     throw new AppError("not_found", "Notebook not found after create", 404);
@@ -224,10 +249,28 @@ export const updateNotebookRecord = async (
   input: NotebookUpdateInput,
   actor: AuditActor
 ) => {
-  const current = await getNotebook(db, workspaceId, id);
+  const userId = notebookPreferenceUser(actor);
+  const current = await getNotebook(db, workspaceId, id, userId);
 
   if (!current) {
     throw new AppError("not_found", "Notebook not found", 404);
+  }
+
+  const { hiddenFromAllNotes, ...metadata } = input;
+  if (hiddenFromAllNotes !== undefined && !userId && !Object.keys(metadata).length) return current;
+  const preference = userId && hiddenFromAllNotes !== undefined
+    ? hiddenFromAllNotes
+      ? db.prepare("INSERT OR IGNORE INTO all_notes_hidden_notebooks (user_id, notebook_id) VALUES (?, ?)").bind(userId, id)
+      : db.prepare("DELETE FROM all_notes_hidden_notebooks WHERE user_id = ? AND notebook_id = ?").bind(userId, id)
+    : null;
+  if (preference && Object.keys(metadata).length === 0) {
+    await db.batch([
+      preference,
+      db.prepare(`INSERT INTO mobile_sync_changes (workspace_id, entity_type, entity_id, operation)
+        VALUES (?, 'notebook', ?, 'upsert')`).bind(workspaceId, id),
+      auditStatement(db, actor.actorType, actor.actorId, "notebook.update", "notebook", id, input),
+    ]);
+    return { ...current, hiddenFromAllNotes };
   }
 
   const nextName = input.name ?? current.name;
@@ -251,6 +294,7 @@ export const updateNotebookRecord = async (
   }
 
   await db.batch([
+    ...(preference ? [preference] : []),
     db
       .prepare(
         `UPDATE notebooks
@@ -265,7 +309,7 @@ export const updateNotebookRecord = async (
     auditStatement(db, actor.actorType, actor.actorId, "notebook.update", "notebook", id, input),
   ]);
 
-  const notebook = await getNotebook(db, workspaceId, id);
+  const notebook = await getNotebook(db, workspaceId, id, userId);
 
   if (!notebook) {
     throw new AppError("not_found", "Notebook not found after update", 404);
@@ -442,7 +486,7 @@ export const restoreNotebookRecord = async (
     auditStatement(db, actor.actorType, actor.actorId, "notebook.restore", "notebook", id, {}),
   ]);
 
-  const notebook = await getNotebook(db, workspaceId, id);
+  const notebook = await getNotebook(db, workspaceId, id, notebookPreferenceUser(actor));
   if (!notebook) throw new AppError("not_found", "Notebook not found after restore", 404);
   return notebook;
 };

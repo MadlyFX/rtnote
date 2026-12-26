@@ -812,6 +812,10 @@ export const enUS = {
     },
   },
   notebookTree: {
+    hideFromAllNotes: "Hide from All notes",
+    showInAllNotes: "Show in All notes",
+    visibilitySaveFailed: "Could not save the notebook visibility setting.",
+    noteSaveFailed: "Couldn’t save the open note. Save it before hiding this notebook.",
     dragNotebook: "Move notebook “{{name}}”",
     expandCollapse: "Expand/collapse",
     collapse: "Collapse {{name}}",

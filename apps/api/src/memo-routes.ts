@@ -18,6 +18,7 @@ import { createId } from "./entity-utils";
 import { apiError, badRequest, notFound } from "./http-errors";
 import { isTitleSort, type ListMemosInput, type ListMemosResult } from "./memo-list-service";
 import { backfillMemoTitleFeed } from "./memo-title-backfill";
+import { notebookPreferenceUser } from "./notebook-service";
 import { getActorLabel, getAuditActor, getWorkspaceId, requireScopes } from "./request-auth";
 import { deleteReleasedResourceObjects } from "./resource-service";
 import type { DatabaseAdapter } from "./storage-contract";
@@ -158,6 +159,8 @@ export const registerMemoRoutes = (
 
     return context.json(await dependencies.listMemos(context.env.storage.db, {
       workspaceId: getWorkspaceId(context),
+      scope: context.req.query("scope"),
+      userId: notebookPreferenceUser(context.get("auth")),
       includeTotal: context.req.query("includeTotal") !== "0",
       notebookId: context.req.query("notebookId"),
       includeNotebookDescendants: context.req.query("includeDescendants") === "1",

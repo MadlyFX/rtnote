@@ -915,6 +915,10 @@ export const fr = {
     }
   },
   notebookTree: {
+    hideFromAllNotes: "Masquer dans « Toutes les notes »",
+    showInAllNotes: "Afficher dans « Toutes les notes »",
+    visibilitySaveFailed: "Impossible d’enregistrer la visibilité du carnet.",
+    noteSaveFailed: "Impossible d’enregistrer la note ouverte. Enregistrez-la avant de masquer ce carnet.",
     dragNotebook: "Déplacer le carnet « {{name}} »",
     expandCollapse: "Développer/réduire",
     collapse: "Réduire {{name}}",

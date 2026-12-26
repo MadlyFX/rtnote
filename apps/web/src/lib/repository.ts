@@ -210,7 +210,7 @@ const applyRemoteNotebookList = async (
   return localDb.transaction("rw", tables, async () => {
     const guards = await readNotebookSyncGuards(scope);
     if (notebookListGeneration.get(scope) !== generation) return;
-    await reconcileLocalNotebooks(scope, notebooks, guards.pendingDeleteIds, guards.pendingCreateIds);
+    await reconcileLocalNotebooks(scope, notebooks, guards.pendingDeleteIds, guards.pendingCreateIds, guards.pendingUpdateIds);
     // Counting notes reads the whole local mirror, so only startup asks for it.
     return readCatalog ? listLocalNotebooks(scope) : undefined;
   });
@@ -494,6 +494,7 @@ export const createWebRepository = (scope: string): RTNoteRepository => {
     }
 
     const remote = await api.listMemos({
+      scope: params.scope,
       notebookId: params.notebookId,
       includeTotal: params.includeTotal,
       // The scope reaches sub-notebooks only when it lists more than the notebook itself.

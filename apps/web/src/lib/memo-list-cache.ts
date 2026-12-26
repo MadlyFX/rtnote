@@ -32,6 +32,8 @@ const memoMatchesStaticListConstraints = (memo: MemoSummary, queryKey: readonly 
   const [, view, notebookId, , filterMode] = queryKey;
   const notebookIds = Array.isArray(queryKey[6]) ? queryKey[6] : [];
   const tag = typeof queryKey[7] === "string" ? queryKey[7].trim().toLocaleLowerCase() : "";
+  const excludedIds = queryKey[9];
+  if (queryKey[8] === "all-notes" && Array.isArray(excludedIds) && excludedIds.includes(memo.notebookId)) return false;
   const memoView = view === "trash" ? "trash" : "notebook";
 
   if ((memoView === "trash") !== memo.isDeleted) {
@@ -189,7 +191,15 @@ export const remapMemoIdsInLists = (
   }
 };
 
-export const updateMemoSummaryInLists = (queryClient: QueryClient, summary: MemoSummary) => {
+export const updateMemoSummaryInLists = (queryClient: QueryClient, summary: MemoSummary) =>
+  mergeMemoSummaryInLists(queryClient, summary, "mutation");
+
+export const refreshMemoSummaryInLists = (queryClient: QueryClient, summary: MemoSummary) =>
+  mergeMemoSummaryInLists(queryClient, summary, "detail");
+
+const mergeMemoSummaryInLists = (
+  queryClient: QueryClient, summary: MemoSummary, source: "mutation" | "detail",
+) => {
   for (const [queryKey, current] of queryClient.getQueriesData<MemoListQueryData>({ queryKey: ["memos"] })) {
     if (!current) {
       continue;
@@ -213,6 +223,9 @@ export const updateMemoSummaryInLists = (queryClient: QueryClient, summary: Memo
         : next);
       continue;
     }
+
+    // A detail read may come from an unloaded page already included in the total.
+    if (source === "detail" && current.pages.at(-1)?.nextCursor != null) continue;
 
     // A summary does not contain the complete note body, so it cannot reliably
     // decide whether a newly seen note matches a server-side full-text search.

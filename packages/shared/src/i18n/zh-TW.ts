@@ -834,6 +834,10 @@ export const zhTW = {
     },
   },
   notebookTree: {
+    hideFromAllNotes: "從全部筆記中隱藏",
+    showInAllNotes: "在全部筆記中顯示",
+    visibilitySaveFailed: "無法儲存筆記本的顯示設定。",
+    noteSaveFailed: "無法儲存目前的筆記，請儲存後再隱藏此筆記本。",
     dragNotebook: "移動筆記本「{{name}}」",
     expandCollapse: "展開/摺疊",
     collapse: "收起 {{name}}",

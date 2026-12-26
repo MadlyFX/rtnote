@@ -915,6 +915,10 @@ export const es = {
     }
   },
   "notebookTree": {
+    "hideFromAllNotes": "Ocultar de «Todas las notas»",
+    "showInAllNotes": "Mostrar en «Todas las notas»",
+    "visibilitySaveFailed": "No se pudo guardar la visibilidad de la libreta.",
+    "noteSaveFailed": "No se pudo guardar la nota abierta. Guárdala antes de ocultar esta libreta.",
     "dragNotebook": "Mover libreta “{{name}}”",
     "expandCollapse": "Expandir/contraer",
     "collapse": "Contraer {{name}}",

@@ -1,5 +1,5 @@
 import type { ImportMemosInput, ImportMemosResponse } from "@rtnote/shared/note-import/types";
-import type { BrandAsset, BrandingOverview, BrandingSettings, NotebookBranding, NotebookUpdateInput, ResolvedBranding } from "@rtnote/shared";
+import type { BrandAsset, BrandingOverview, BrandingSettings, MemoListScope, NotebookBranding, NotebookUpdateInput, ResolvedBranding } from "@rtnote/shared";
 
 import { createPluginCapabilities } from './plugin-capabilities';
 import type {
@@ -997,6 +997,7 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
       }),
 
     listMemos: (params: {
+      scope?: MemoListScope;
       notebookId?: string | null;
       includeTotal?: boolean;
       includeDescendants?: boolean;
@@ -1009,6 +1010,8 @@ export const createRTNoteClient = (options: RTNoteClientOptions = {}) => {
       limit?: number;
     }) => {
       const search = new URLSearchParams();
+
+      if (params.scope) search.set("scope", params.scope);
 
       if (params.notebookId) {
         search.set("notebookId", params.notebookId);

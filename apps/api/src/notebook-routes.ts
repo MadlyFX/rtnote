@@ -8,6 +8,7 @@ import {
   createNotebookRecord,
   deleteNotebookRecord,
   listNotebooks,
+  notebookPreferenceUser,
   restoreNotebookRecord,
   updateNotebookRecord,
 } from "./notebook-service";
@@ -27,7 +28,9 @@ export const registerNotebookRoutes = (
     if (denied) return denied;
 
     await prepareDemoData(c.env);
-    return c.json({ notebooks: await listNotebooks(c.env.storage.db, getWorkspaceId(c)) });
+    return c.json({
+      notebooks: await listNotebooks(c.env.storage.db, getWorkspaceId(c), notebookPreferenceUser(c.get("auth"))),
+    });
   });
 
   app.post("/api/v1/notebooks", zValidator("json", NotebookCreateSchema), async (c) => {

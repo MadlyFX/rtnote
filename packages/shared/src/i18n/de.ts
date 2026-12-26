@@ -915,6 +915,10 @@ export const de = {
     }
   },
   "notebookTree": {
+    "hideFromAllNotes": "In „Alle Notizen“ ausblenden",
+    "showInAllNotes": "In „Alle Notizen“ anzeigen",
+    "visibilitySaveFailed": "Die Sichtbarkeit des Notizbuchs konnte nicht gespeichert werden.",
+    "noteSaveFailed": "Die geöffnete Notiz konnte nicht gespeichert werden. Speichere sie, bevor du dieses Notizbuch ausblendest.",
     "dragNotebook": "Notizbuch „{{name}}“ verschieben",
     "expandCollapse": "Ausklappen/Einklappen",
     "collapse": "{{name}} einklappen",

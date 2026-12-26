@@ -823,6 +823,10 @@ export const ja = {
     },
   },
   notebookTree: {
+    hideFromAllNotes: "「すべてのノート」で非表示",
+    showInAllNotes: "「すべてのノート」で表示",
+    visibilitySaveFailed: "ノートブックの表示設定を保存できませんでした。",
+    noteSaveFailed: "編集中のノートを保存できませんでした。ノートを保存してから、このノートブックを非表示にしてください。",
     dragNotebook: "ノートブック「{{name}}」を移動",
     expandCollapse: "開く/閉じる",
     collapse: "{{name}} を閉じる",

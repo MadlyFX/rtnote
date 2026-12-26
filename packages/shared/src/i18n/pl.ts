@@ -823,6 +823,10 @@ export const pl = {
     },
   },
   notebookTree: {
+    hideFromAllNotes: "Ukryj we „Wszystkich notatkach”",
+    showInAllNotes: "Pokaż we „Wszystkich notatkach”",
+    visibilitySaveFailed: "Nie udało się zapisać widoczności notatnika.",
+    noteSaveFailed: "Nie udało się zapisać otwartej notatki. Zapisz ją przed ukryciem tego notatnika.",
     dragNotebook: "Przenieś notatnik „{{name}}”",
     expandCollapse: "Rozwiń/zwiń",
     collapse: "Zwiń {{name}}",
