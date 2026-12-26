@@ -414,7 +414,10 @@ await request("sync.apply", {
   changes: [{ entityType: "memo", operation: "upsert", entityId: remoteMergedMemo.id, memo: remoteMergedMemo, notebook: null }],
 });
 await request("sync.outbox.ack", { id: mergeOutbox.id, remoteMemo: remoteMergedMemo });
-await assert.rejects(() => request("memo.get", { memoId: merged.memo.id, includeDeleted: true }), /Query returned no rows/);
+assert.equal((await request("memo.get", { memoId: merged.memo.id, includeDeleted: true })).memo.id, remoteMergedMemo.id, "the temporary id must lead to the synced note");
+for (const trash of [false, true]) {
+  assert.ok(!(await request("memo.list", { trash, limit: 100 })).memos.some((memo) => memo.id === merged.memo.id), "the local placeholder must be gone");
+}
 assert.equal((await request("memo.get", { memoId: first.memo.id, includeDeleted: true })).memo.mergedIntoMemoId, remoteMergedMemo.id);
 const mergedResource = (await request("resource.list", { limit: 200 })).resources.find((resource) => resource.id === "resource-from-merge-source");
 assert.equal(mergedResource.memoId, remoteMergedMemo.id, "merge acknowledgement should remap resources before deleting the local memo");

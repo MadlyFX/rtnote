@@ -3,7 +3,10 @@ use serde_json::{json, Value};
 
 use crate::catalog::is_inbox_notebook;
 use crate::memo::{create_memo, memo_value};
-use crate::{bool_param, enqueue_change, memo_remap_base_key, meta_value, set_meta, string_param};
+use crate::{
+    bool_param, enqueue_change, memo_remap_base_key, meta_value, record_id_remap, set_meta,
+    string_param,
+};
 
 pub(crate) fn sync_status(database: &Connection) -> Result<Value, String> {
     let count = |status: &str| -> Result<i64, String> {
@@ -70,7 +73,10 @@ fn reset_sync_mirror(database: &Connection) -> Result<(), String> {
          WHERE id NOT IN (SELECT id FROM _rtnote_bootstrap_preserved_notebooks);
          DELETE FROM _rtnote_sidecar_meta
          WHERE key IN ('sync.cursor', 'sync.identity', 'sync.last_synced_at')
-            OR key LIKE 'memo.remap-base:%';
+            OR key LIKE 'memo.remap-base:%'
+            OR key LIKE 'memo.remap:%'
+            OR key LIKE 'notebook.remap:%'
+            OR key LIKE 'template.remap:%';
          INSERT INTO _rtnote_sidecar_meta (key, value, updated_at)
          VALUES ('sync.bootstrap.reset_pending', '1', strftime('%Y-%m-%dT%H:%M:%fZ','now'))
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
@@ -303,6 +309,7 @@ fn acknowledge_outbox_item(database: &Transaction<'_>, params: &Value) -> Result
     if kind == "memo.create" || kind == "memo.merge" {
         if let Some(remote) = remote_memo.as_ref() {
             let remote_id = string_param(remote, "id")?;
+            record_id_remap(database, "memo", &entity_id, &remote_id)?;
             let remote_exists: bool = database
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM memos WHERE id = ?1)",
@@ -418,6 +425,7 @@ fn acknowledge_outbox_item(database: &Transaction<'_>, params: &Value) -> Result
     if kind == "notebook.create" {
         if let Some(remote) = remote_notebook.as_ref() {
             let remote_id = string_param(remote, "id")?;
+            record_id_remap(database, "notebook", &entity_id, &remote_id)?;
             let remote_exists: bool = database
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM notebooks WHERE id = ?1)",
@@ -511,6 +519,7 @@ fn acknowledge_outbox_item(database: &Transaction<'_>, params: &Value) -> Result
     if kind == "template.create" {
         if let Some(remote) = remote_template.as_ref() {
             let remote_id = string_param(remote, "id")?;
+            record_id_remap(database, "template", &entity_id, &remote_id)?;
             let remote_exists: bool = database
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM memo_templates WHERE id = ?1)",
