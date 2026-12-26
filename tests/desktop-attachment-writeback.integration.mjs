@@ -28,7 +28,7 @@ const launch = async () => {
     executablePath: require("electron"),
     args: [resolve("apps/desktop"), `--user-data-dir=${profile}`],
     env: { ...process.env, RTNOTE_DISABLE_AUTO_UPDATE: "1", RTNOTE_API_URL: baseUrl,
-      RTNOTE_DESKTOP_WEB_URL: webUrl, RTNOTE_SIDECAR_PATH: resolve("crates/desktop-sidecar/target/release/rtnote-sidecar") },
+      RTNOTE_DESKTOP_WEB_URL: webUrl, RTNOTE_SIDECAR_PATH: resolve(`crates/desktop-sidecar/target/release/rtnote-sidecar${process.platform === "win32" ? ".exe" : ""}`) },
     timeout: 60_000,
   });
   await application.evaluate(({ shell, net }) => {
@@ -173,7 +173,8 @@ try {
   await application.close(); application = null;
   await launch();
   await page.getByRole("link", { name: "Open externally", exact: true }).click();
-  await expect.poll(() => application.evaluate(() => globalThis.testOpened.length)).toBe(1);
+  // Windows needs several seconds to report the stopped server as unreachable.
+  await expect.poll(() => application.evaluate(() => globalThis.testOpened.length), { timeout: 30_000 }).toBe(1);
   const coldPath = await application.evaluate(() => globalThis.testOpened[0]);
   assert.deepEqual(await readFile(coldPath), newBytes, "reopen after restarting Electron with the API stopped");
   results.push(`old GET finished after save; stopped the API; offline desktop reopen before and after app restart, cache and server matched ${sha256}`);
