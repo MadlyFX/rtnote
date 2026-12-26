@@ -4,6 +4,7 @@ import { normalizeVoiceMemoMaxDuration, type VoiceMemoMaxDurationMinutes } from 
 const MEMO_LIST_DENSITY_KEY = "rtnote.mobile.memoListDensity";
 const IMAGE_COMPRESSION_KEY = "rtnote.mobile.imageCompressionEnabled";
 const SHOW_DESCENDANT_NOTES_KEY = "rtnote.mobile.showDescendantNotes";
+const TAP_BODY_TO_EDIT_KEY = "rtnote.mobile.tapBodyToEdit";
 const LOCALE_PREFERENCE_KEY = "rtnote.mobile.localePreference";
 const THEME_PREFERENCE_KEY = "rtnote.mobile.themePreference";
 const VOICE_MEMO_MAX_DURATION_KEY = "rtnote.mobile.voiceMemoMaxDurationMinutes";
@@ -38,6 +39,18 @@ export const readMobileShowDescendantNotes = async () => {
 };
 
 export const writeMobileShowDescendantNotes = (enabled: boolean) => AsyncStorage.setItem(SHOW_DESCENDANT_NOTES_KEY, enabled ? "true" : "false");
+
+export const readMobileTapBodyToEdit = async (): Promise<boolean> => {
+  try {
+    const value = await AsyncStorage.getItem(TAP_BODY_TO_EDIT_KEY);
+    return value === "true";
+  } catch {
+    return false;
+  }
+};
+
+export const writeMobileTapBodyToEdit = (enabled: boolean) =>
+  AsyncStorage.setItem(TAP_BODY_TO_EDIT_KEY, enabled ? "true" : "false");
 
 // Resolves to the value that is actually stored, so the list never shows a scope
 // that would silently revert on the next launch.

@@ -979,6 +979,9 @@ export const ja = {
     imageCompressionAria: "ノート内の画像を圧縮する",
     showDescendantNotesTitle: "サブノートブックのノートを表示",
     showDescendantNotesAria: "親ノートブックにサブノートブックのノートを表示する",
+    tapBodyToEditTitle: "本文タップで編集を開始",
+    tapBodyToEditDescription: "オンにすると、閲覧中に本文の文字や余白をタップした位置へカーソルを置いてすぐ編集できます。オフの場合はダブルタップまたは編集ボタンで編集に入ります。",
+    tapBodyToEditAria: "閲覧中に本文をタップしてすぐ編集を開始する",
     loginItem: {
       title: "起動後に開く",
       aria: "パソコンの起動後に RTNote を開く",

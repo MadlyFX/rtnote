@@ -460,12 +460,14 @@ export const MemoDetailModal = ({
   onShare,
   syncError,
   syncStatus,
+  tapBodyToEditEnabled = false,
   updateMutation,
   visible,
 }: {
   editingSession: {
     draft: MobileMemoDraft | null;
     initialFocus: "body" | "title";
+    initialBodyTargetJson?: string | null;
     memo: MemoDetail;
   } | null;
   imageCompressionEnabled: boolean;
@@ -485,7 +487,7 @@ export const MemoDetailModal = ({
   onCopyLocalDraft: (memo: MemoDetail) => void;
   onDelete: (memo: MemoDetail) => void;
   onDeleteResource: (memo: MemoDetail, target: MobileResourceTarget) => Promise<void>;
-  onRichEdit: (memo: MemoDetail, initialFocus?: "body" | "title") => void;
+  onRichEdit: (memo: MemoDetail, initialFocus?: "body" | "title", initialBodyTargetJson?: string | null) => void;
   onOpenRevisions: (memo: MemoDetail) => void;
   onRenameResource: (memo: MemoDetail, target: MobileResourceTarget, filename: string) => Promise<void>;
   onResolveSyncConflict: (memo: MemoDetail) => void;
@@ -494,6 +496,7 @@ export const MemoDetailModal = ({
   onShare: (memo: MemoDetail) => void;
   syncError: string | null;
   syncStatus: MobileSyncQueueItem["status"] | null;
+  tapBodyToEditEnabled?: boolean;
   updateMutation: MobileMemoUpdateMutation;
   visible: boolean;
 }) => {
@@ -1560,13 +1563,19 @@ export const MemoDetailModal = ({
                 baseUrl={baseUrl}
                 content={viewerContent}
                 dom={noteBodyDom}
+                initialBodyTargetJson={isEditing ? (editingSession?.initialBodyTargetJson ?? undefined) : undefined}
                 locale={resolvedLocale}
                 mode={isEditing ? "editor" : "viewer"}
                 onChange={isEditing ? editor.persistDraft : undefined}
+                onUnchanged={isEditing ? editor.confirmUnchanged : undefined}
                 onImagePreview={isEditing ? undefined : onImagePreview}
-                onDoublePress={isEditing || locksRichTextEdit ? undefined : async () => {
+                onDoublePress={isEditing || locksRichTextEdit || memo.isDeleted ? undefined : async (targetJson) => {
                   beginEditorStartup();
-                  onRichEdit(memo, "body");
+                  onRichEdit(memo, "body", targetJson ?? null);
+                }}
+                onTapPress={isEditing || locksRichTextEdit || memo.isDeleted || memo.isArchived || !tapBodyToEditEnabled ? undefined : async (targetJson) => {
+                  beginEditorStartup();
+                  onRichEdit(memo, "body", targetJson ?? null);
                 }}
                 onImageExportEvent={handleImageExportEvent}
                 onLoadResource={isEditing ? editor.loadEditorResource : loadViewerResource}

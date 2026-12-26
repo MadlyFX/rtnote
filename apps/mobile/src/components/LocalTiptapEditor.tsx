@@ -58,6 +58,12 @@ import {
   getMobileEditorToolbarLabel,
   type MobileEditorToolbarActionId,
 } from "@rtnote/shared/mobile-editor";
+import { createMobileEditorBaseline } from "@rtnote/shared/mobile-editor-baseline";
+import {
+  attachViewerBodyEditGestures,
+  parseMobileBodyFocusTarget,
+  resolveEditorFocusPosition,
+} from "@rtnote/shared/mobile-tap-to-edit";
 import {
   type NoteImageTheme,
   type NoteImageFontStyle,
@@ -142,7 +148,11 @@ type LocalTiptapEditorSharedProps = {
   /** Live-switchable. The same DomWebView stays mounted across viewer → editor. */
   mode?: "editor" | "viewer";
   autoFocus?: boolean;
+  /** Where the reader tapped; the caret goes there instead of the end. */
+  initialBodyTargetJson?: string;
   onChange?: (content: EditorDoc) => Promise<void>;
+  /** Answers a flush when nothing was edited. Without it, every flush reports the document. */
+  onUnchanged?: () => Promise<void>;
   onPickImage?: () => Promise<void>;
   /** Opens the native voice memo recorder. */
   onRecordVoiceMemo?: () => Promise<void>;
@@ -151,7 +161,9 @@ type LocalTiptapEditorSharedProps = {
   visualDiagramJson?: string;
   visualDiagramNote?: boolean;
   onImagePreview?: (payloadJson: string) => Promise<void>;
-  onDoublePress?: () => Promise<void>;
+  onDoublePress?: (targetJson?: string) => Promise<void>;
+  /** Set only while a single tap on the body should open the editor. */
+  onTapPress?: (targetJson?: string) => Promise<void>;
 };
 
 type LocalTiptapEditorProps = LocalTiptapEditorSharedProps;
@@ -579,9 +591,16 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
   const onResourcePressRef = useRef(props.onResourcePress);
   const onImagePreviewRef = useRef(props.mode === "viewer" ? props.onImagePreview : undefined);
   const onDoublePressRef = useRef(props.mode === "viewer" ? props.onDoublePress : undefined);
+  const onTapPressRef = useRef(props.mode === "viewer" ? props.onTapPress : undefined);
   const onPickImageRef = useRef(props.mode === "viewer" ? undefined : props.onPickImage);
   const onRecordVoiceMemoRef = useRef(props.mode === "viewer" ? undefined : props.onRecordVoiceMemo);
   const onLoadVoiceMemoAudioRef = useRef(props.onLoadVoiceMemoAudio);
+  const onUnchangedRef = useRef(props.mode === "viewer" ? undefined : props.onUnchanged);
+  const bodyTargetRef = useRef<ReturnType<typeof parseMobileBodyFocusTarget>>(null);
+  const baseUrlRef = useRef(props.baseUrl);
+  baseUrlRef.current = props.baseUrl;
+  const baselineRef = useRef(createMobileEditorBaseline((activeEditor) =>
+    JSON.stringify(getPersistableEditorDoc(activeEditor.getJSON() as EditorDoc, baseUrlRef.current))));
   const editorInstanceRef = useRef<Editor | null>(null);
   const onReadyRef = useRef(props.onReady ?? (async () => undefined));
   const onSearchResultRef = useRef(props.onSearchResult ?? ignoreSearchResult);
@@ -596,10 +615,12 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
   const outlineScrollPausedUntilRef = useRef(0);
 
   onChangeRef.current = props.mode === "viewer" ? undefined : props.onChange;
+  onUnchangedRef.current = props.mode === "viewer" ? undefined : props.onUnchanged;
   onLoadResourceRef.current = props.onLoadResource;
   onResourcePressRef.current = props.onResourcePress;
   onImagePreviewRef.current = props.mode === "viewer" ? props.onImagePreview : undefined;
   onDoublePressRef.current = props.mode === "viewer" ? props.onDoublePress : undefined;
+  onTapPressRef.current = props.mode === "viewer" ? props.onTapPress : undefined;
   onPickImageRef.current = props.mode === "viewer" ? undefined : props.onPickImage;
   onRecordVoiceMemoRef.current = props.mode === "viewer" ? undefined : props.onRecordVoiceMemo;
   onLoadVoiceMemoAudioRef.current = props.onLoadVoiceMemoAudio;
@@ -701,17 +722,6 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
           allowImagePreview: false,
           onImagePreview: onImagePreviewRef.current,
         }),
-        dblclick: (_view, event) => {
-          if (!isViewerRef.current || !onDoublePressRef.current) return false;
-          const target = event.target as HTMLElement | null;
-          if (!target || target.closest("a, button, img, input, textarea, select, .rtnote-image-node")) {
-            return false;
-          }
-          event.preventDefault();
-          event.stopPropagation();
-          void onDoublePressRef.current();
-          return true;
-        },
       },
     },
     onUpdate: ({ editor: activeEditor, transaction }) => {
@@ -726,6 +736,8 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
       }
       changeTimerRef.current = window.setTimeout(() => {
         changeTimerRef.current = null;
+        if (baselineRef.current.isUntouched(activeEditor)) return;
+        baselineRef.current.release();
         void onChangeRef.current?.(getPersistableEditorDoc(activeEditor.getJSON() as EditorDoc, props.baseUrl));
       }, CHANGE_IDLE_MS);
     },
@@ -741,6 +753,11 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
       window.clearTimeout(changeTimerRef.current);
       changeTimerRef.current = null;
     }
+    if (onUnchangedRef.current && baselineRef.current.isUntouched(editor)) {
+      void onUnchangedRef.current();
+      return;
+    }
+    baselineRef.current.release();
     void onChangeRef.current(getPersistableEditorDoc(editor.getJSON() as EditorDoc, props.baseUrl));
   }, [editor, props.baseUrl]);
 
@@ -761,6 +778,13 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
       // emitted update would create a delayed stale write during screen teardown.
       editor.commands.setContent(next, { emitUpdate: false });
       clearMobileEditorUndoHistory(editor);
+      if (!isViewerRef.current) {
+        baselineRef.current.capture(editor);
+        // A restored draft replaces the text the caret was placed in.
+        if (bodyTargetRef.current) {
+          editor.commands.focus(resolveEditorFocusPosition(editor, bodyTargetRef.current), { scrollIntoView: true });
+        }
+      }
     } catch {
       // Ignore malformed payloads from the native bridge.
     }
@@ -1229,7 +1253,10 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
     if (!editor || editor.isDestroyed) {
       return;
     }
-    editor.setEditable(!isViewer);
+    // Switching modes is not an edit, so it must not emit an update.
+    editor.setEditable(!isViewer, false);
+    if (isViewer) baselineRef.current.release();
+    else baselineRef.current.capture(editor);
     editor.view.dom.classList.toggle("rtnote-viewer-content", isViewer);
   }, [editor, isViewer]);
 
@@ -1270,21 +1297,30 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
     if (!editor || editor.isDestroyed || isViewer || !autoFocus) {
       return;
     }
-    const focusAtEnd = () => {
-      if (!editor.isDestroyed) {
+    const target = parseMobileBodyFocusTarget(props.initialBodyTargetJson);
+    bodyTargetRef.current = target;
+    const placeCaret = (isRetry: boolean) => {
+      if (editor.isDestroyed) return;
+      if (!target) {
         editor.commands.focus("end");
+        return;
       }
+      if (!isRetry || !editor.isFocused) {
+        editor.commands.focus(resolveEditorFocusPosition(editor, target), { scrollIntoView: false });
+      }
+      scrollEditorPositionIntoView(editor, editor.state.selection.head);
     };
-    const focusFrame = window.requestAnimationFrame(focusAtEnd);
+    const focusFrame = window.requestAnimationFrame(() => placeCaret(false));
     // The DOM view can report ready one bridge turn before Android attaches
     // its input connection. Keep the HTML selection ready for the native IME
     // handoff without delaying the editor's first visible frame.
-    const focusRetry = window.setTimeout(focusAtEnd, 120);
+    const focusRetry = window.setTimeout(() => placeCaret(true), 120);
     return () => {
+      bodyTargetRef.current = null;
       window.cancelAnimationFrame(focusFrame);
       window.clearTimeout(focusRetry);
     };
-  }, [autoFocus, editor, isViewer]);
+  }, [autoFocus, editor, isViewer, props.initialBodyTargetJson]);
 
   // Keep the viewer in sync when the parent swaps memo content.
   useEffect(() => {
@@ -1363,9 +1399,24 @@ function LocalTiptapEditorImpl(props: LocalTiptapEditorProps) {
     const scrollContainer = document.querySelector<HTMLElement>(".rtnote-editor-scroll");
     if (!scrollContainer) return;
 
-    return attachMobileReaderScroll(scrollContainer, (collapsed) => {
+    const detachScroll = attachMobileReaderScroll(scrollContainer, (collapsed) => {
       void onReaderScrollRef.current?.(collapsed);
     });
+
+    if (visualDiagram) return detachScroll;
+
+    const detachGestures = attachViewerBodyEditGestures({
+      editor,
+      container: scrollContainer,
+      canTap: () => isViewerRef.current && Boolean(onTapPressRef.current),
+      canDoubleTap: () => isViewerRef.current && Boolean(onDoublePressRef.current),
+      onTap: (target) => void onTapPressRef.current?.(JSON.stringify(target)),
+      onDoubleTap: (target) => void onDoublePressRef.current?.(JSON.stringify(target)),
+    });
+    return () => {
+      detachScroll();
+      detachGestures();
+    };
   }, [editor, isViewer, visualDiagram]);
 
   // The Format sheet (font, size, alignment, captions, table cells) is shared
