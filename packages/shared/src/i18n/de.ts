@@ -865,7 +865,10 @@ export const de = {
       "discardingConflicts": "Cloud-Versionen werden verwendet",
       "retry": "{{count}} Synchronisierungselemente erfordern Aufmerksamkeit",
       "pending": "{{count}} ausstehend",
-      "synced": "Synchronisiert"
+      "synced": "Synchronisiert",
+      "uploadingProgress": "Wird hochgeladen {{uploaded}} / {{total}} ({{percent}}%)",
+      "confirmingUpload": "Upload wird bestätigt…",
+      "uploadConfirmed": "Upload bestätigt: {{filename}}"
     },
     "syncDetails": {
       "title": "Synchronisierungsdetails",
@@ -892,6 +895,9 @@ export const de = {
       "reportContentPrompt": "Beschreibe, was passiert ist, was du erwartet hast, und alle Schritte, die helfen könnten, das Synchronisierungsproblem zu reproduzieren.",
       "reportDiagnosticsHeading": "Automatisch erfasste Synchronisierungsdiagnose",
       "reportDiagnosticsNotice": "RTNote hat diese Diagnose lokal erstellt und bereinigt. Bitte vor dem Absenden überprüfen.",
+      "stagedTitle": "Anhänge, die auf den Upload warten",
+      "stagedProgress": "{{uploaded}} / {{total}} ({{percent}}%) hochgeladen, wird beim nächsten Sync fortgesetzt",
+      "stagedPending": "Wartet auf Upload ({{total}})",
       "operations": {
         "memo_create": "Notiz erstellen",
         "memo_update": "Notiz aktualisieren",
@@ -1084,6 +1090,9 @@ export const de = {
     },
     "showDescendantNotesTitle": "Notizen aus Unter-Notizbüchern anzeigen",
     "showDescendantNotesAria": "Notizen aus Unter-Notizbüchern in übergeordneten Notizbüchern anzeigen",
+    "tapBodyToEditTitle": "Zum Bearbeiten auf Text tippen",
+    "tapBodyToEditDescription": "Wenn aktiviert, wechselt ein Tippen auf Text oder Leerraum in der Leseansicht direkt an dieser Stelle in den Bearbeitungsmodus. Sonst doppelt tippen oder die Bearbeiten-Schaltfläche nutzen.",
+    "tapBodyToEditAria": "In der Leseansicht auf den Notiztext tippen, um direkt zu bearbeiten",
     "loginItem": {
       "title": "Beim Systemstart ausführen",
       "aria": "RTNote beim Systemstart ausführen",
@@ -2127,7 +2136,28 @@ export const de = {
     "openInNewWindow": "In neuem Fenster öffnen",
     "deleteTitle": "Anhang löschen",
     "deleteDescription": "Der Anhang wird dauerhaft aus dem Speicher gelöscht. Zugehörige Links in der Notiz können nicht mehr geöffnet werden. Dies kann nicht rückgängig gemacht werden.",
-    "deleteAria": "Anhang {{filename}} löschen"
+    "deleteAria": "Anhang {{filename}} löschen",
+    "select": "Auswählen",
+    "exitSelection": "Fertig",
+    "selectAll": "Alle auswählen",
+    "deselectAll": "Auswahl aufheben",
+    "selectedCount": "{{count}} ausgewählt",
+    "deleteSelected": "Ausgewählte löschen ({{count}})",
+    "selectAria": "Anhang {{filename}} auswählen",
+    "batchDeleteTitle": "{{count}} Anhänge löschen",
+    "batchDeleteDescription": "Die {{count}} ausgewählten Anhänge werden dauerhaft aus dem Speicher gelöscht. Zugehörige Links in Notizen können nicht mehr geöffnet werden. Dies kann nicht rückgängig gemacht werden.",
+    "batchDeletePartial": "{{deleted}} Anhänge gelöscht, aber {{failed}} fehlgeschlagen. Fehlgeschlagene Elemente bleiben für einen erneuten Versuch ausgewählt.",
+    "batchDeleteFailed": "{{failed}} ausgewählte Anhänge konnten nicht gelöscht werden. Bitte versuchen Sie es erneut.",
+    "batchDeleteDone": "Gelöschte Anhänge: {{count}}.",
+    "usageChecking": "Es wird geprüft, welche Notizen die Anhänge verwenden…",
+    "usageUnknown": "Verwendung unbekannt",
+    "usageInNotes": "In Notizen verwendet: {{count}}",
+    "usageOlderVersions": "Nur in älteren Versionen der eigenen Notiz",
+    "usageNone": "In keiner Notiz verwendet",
+    "batchDeleteUnchecked": "Es konnte nicht geprüft werden, ob Notizen diese Anhänge noch verwenden. Bilder und Links in deinen Notizen funktionieren möglicherweise nicht mehr.",
+    "batchDeleteUsed": "Noch in Notizen verwendet: {{count}}. Ihre Bilder und Links funktionieren dann nicht mehr.",
+    "batchDeleteOlder": "Nur in älteren Notizversionen verwendet: {{count}}. Nach dem Wiederherstellen einer solchen Version funktioniert das Bild oder der Link nicht.",
+    "batchDeleteUnused": "Keiner dieser Anhänge wird in einer Notiz verwendet. Ältere Versionen anderer Notizen werden nicht geprüft."
   },
   "tagsDialog": {
     "title": "Tags",
@@ -2385,7 +2415,10 @@ export const de = {
       "imageCompressing": "Bild wird komprimiert",
       "imagePreparing": "Bild wird verarbeitet",
       "waitingToUpload": "Wartet auf Upload",
-      "fileUploading": "Datei wird hochgeladen"
+      "fileUploading": "Datei wird hochgeladen",
+      "uploadingProgress": "Wird hochgeladen {{percent}}% ({{uploaded}} / {{total}})",
+      "confirmingUpload": "Wird auf Server bestätigt…",
+      "uploadConfirmed": "Upload bestätigt"
     },
     "notebookFallback": "Notizbuch",
     "saveAndBack": "Speichern und zurück zur Liste",

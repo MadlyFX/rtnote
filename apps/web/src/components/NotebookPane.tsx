@@ -50,6 +50,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NotebookTreeItem } from "./NotebookTreeItem";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { STAGED_UPLOAD_PROGRESS_EVENT, type StagedUploadProgress } from "@/lib/staged-upload-progress";
+import { formatBytes } from "@/lib/format-bytes";
 import { cn } from "@/lib/utils";
 import { useShowDescendantNotesPreference } from "@/lib/descendant-notes-preference";
 import { BETA_BADGE_CLASSNAME } from "@/lib/workspace-ui";
@@ -461,8 +463,48 @@ const SyncStatusBar = ({
 }) => {
   const { t } = useTranslation();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [stagedUpload, setStagedUpload] = useState<StagedUploadProgress | null>(null);
+  const [confirmedFilename, setConfirmedFilename] = useState<string | null>(null);
+
+  useEffect(() => {
+    let confirmedTimer: number | null = null;
+    const handleProgress = (event: Event) => {
+      const { detail } = event as CustomEvent<StagedUploadProgress>;
+      if (detail.phase === "confirmed") {
+        setStagedUpload(null);
+        setConfirmedFilename(detail.filename);
+        if (confirmedTimer !== null) window.clearTimeout(confirmedTimer);
+        confirmedTimer = window.setTimeout(() => {
+          setConfirmedFilename(null);
+        }, 4000);
+        return;
+      }
+      if (detail.phase === "error") {
+        setStagedUpload(null);
+        return;
+      }
+      setConfirmedFilename(null);
+      setStagedUpload(detail);
+    };
+    window.addEventListener(STAGED_UPLOAD_PROGRESS_EVENT, handleProgress);
+    return () => {
+      window.removeEventListener(STAGED_UPLOAD_PROGRESS_EVENT, handleProgress);
+      if (confirmedTimer !== null) window.clearTimeout(confirmedTimer);
+    };
+  }, []);
+
   const hasQueuedWork = summary.total > 0;
-  const label = getSyncStatusLabel(summary, isOnline, isSyncing, t);
+  const label = stagedUpload?.phase === "uploading"
+    ? t("notebookPane.sync.uploadingProgress", {
+        uploaded: formatBytes(stagedUpload.uploadedBytes),
+        total: formatBytes(stagedUpload.totalBytes),
+        percent: Math.min(100, Math.round((stagedUpload.uploadedBytes / Math.max(1, stagedUpload.totalBytes)) * 100)),
+      })
+    : stagedUpload?.phase === "completing"
+      ? t("notebookPane.sync.confirmingUpload")
+      : confirmedFilename && isOnline && summary.conflict === 0 && !hasQueuedWork && !isSyncing
+        ? t("notebookPane.sync.uploadConfirmed", { filename: confirmedFilename })
+        : getSyncStatusLabel(summary, isOnline, isSyncing, t);
   const statusClassName = !isOnline
     ? "border-slate-200 bg-slate-50 text-slate-600"
     : summary.conflict > 0
@@ -475,10 +517,11 @@ const SyncStatusBar = ({
     <div
       className={cn("flex h-8 items-center gap-2 rounded-md border px-3 transition-all duration-200", statusClassName)}
       role="status"
-      aria-live="polite"
+      // Screen readers hear that an upload finished, not every part of it.
+      aria-live={stagedUpload?.phase === "uploading" ? "off" : "polite"}
     >
       <m.span
-        key={label}
+        key={stagedUpload ? "uploading" : label}
         className="flex h-4 w-4 shrink-0 items-center justify-center"
         aria-hidden="true"
         {...statusSettleMotion}
@@ -487,7 +530,7 @@ const SyncStatusBar = ({
           <CloudOff className="h-4 w-4" />
         ) : summary.conflict > 0 ? (
           <AlertTriangle className="h-4 w-4" />
-        ) : hasQueuedWork || isSyncing ? (
+        ) : hasQueuedWork || isSyncing || stagedUpload ? (
           <RefreshCw className={cn("h-4 w-4", isSyncing && "animate-spin")} />
         ) : (
           <CheckCircle2 className="h-4 w-4" />
@@ -551,6 +594,7 @@ export const NotebookPane = ({
   onSelect,
   onCreateNotebook,
   onRenameNotebook,
+  onImportMarkdown,
   onEditNotebookAppearance,
   onToggleAllNotes,
   onDeleteNotebook,
@@ -588,6 +632,7 @@ export const NotebookPane = ({
   onSelect: (notebookId: string) => void;
   onCreateNotebook: (parentId?: string | null) => void;
   onRenameNotebook: (notebook: Notebook) => void;
+  onImportMarkdown: (notebookId: string) => void;
   onEditNotebookAppearance: (notebook: Notebook) => void;
   onToggleAllNotes: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
@@ -950,6 +995,7 @@ export const NotebookPane = ({
                 onSelect={onSelect}
                 onCreateNotebook={onCreateNotebook}
                 onRenameNotebook={onRenameNotebook}
+                onImportMarkdown={onImportMarkdown}
               onEditNotebookAppearance={onEditNotebookAppearance}
               onToggleAllNotes={onToggleAllNotes}
                 onDeleteNotebook={onDeleteNotebook}

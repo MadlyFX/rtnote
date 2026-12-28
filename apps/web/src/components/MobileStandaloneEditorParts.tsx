@@ -1,4 +1,26 @@
-import { Bold, Check, ChevronDown, ImagePlus, List, ListIndentDecrease, ListIndentIncrease, ListTodo, Mic, Minus, Quote, Redo2, Type, Undo2 } from "lucide-react";
+import {
+  Bold,
+  Braces,
+  Check,
+  ChevronDown,
+  ChevronsDownUp,
+  Heading1,
+  Heading2,
+  Heading3,
+  ImagePlus,
+  List,
+  ListIndentDecrease,
+  ListIndentIncrease,
+  ListOrdered,
+  ListTodo,
+  Mic,
+  Minus,
+  Quote,
+  Redo2,
+  Table,
+  Type,
+  Undo2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   MOBILE_EDITOR_TOOLBAR_ACTIONS,
@@ -57,22 +79,36 @@ export const MobileEditorToolbar = ({
   undoAvailable,
   redoAvailable,
   boldActive,
+  heading1Active,
+  heading2Active,
+  heading3Active,
   bulletListActive,
+  orderedListActive,
   taskListActive,
   increaseListIndentAvailable,
   decreaseListIndentAvailable,
   blockquoteActive,
+  codeBlockActive,
+  tableActive,
+  detailsActive,
   locale,
   onUndo,
   onRedo,
   onPickImage,
   onInsertVoiceMemo,
   onToggleBold,
+  onToggleHeading1,
+  onToggleHeading2,
+  onToggleHeading3,
   onToggleBulletList,
+  onToggleOrderedList,
   onToggleTaskList,
   onIncreaseListIndent,
   onDecreaseListIndent,
   onToggleBlockquote,
+  onToggleCodeBlock,
+  onInsertTable,
+  onToggleDetails,
   onSetHorizontalRule,
   formatActive = false,
   onToggleFormat,
@@ -81,22 +117,36 @@ export const MobileEditorToolbar = ({
   undoAvailable: boolean;
   redoAvailable: boolean;
   boldActive: boolean;
+  heading1Active: boolean;
+  heading2Active: boolean;
+  heading3Active: boolean;
   bulletListActive: boolean;
+  orderedListActive: boolean;
   taskListActive: boolean;
   increaseListIndentAvailable: boolean;
   decreaseListIndentAvailable: boolean;
   blockquoteActive: boolean;
+  codeBlockActive: boolean;
+  tableActive: boolean;
+  detailsActive: boolean;
   locale: MobileEditorLocale;
   onUndo: () => void;
   onRedo: () => void;
   onPickImage: () => void;
   onInsertVoiceMemo: () => void;
   onToggleBold: () => void;
+  onToggleHeading1: () => void;
+  onToggleHeading2: () => void;
+  onToggleHeading3: () => void;
   onToggleBulletList: () => void;
+  onToggleOrderedList: () => void;
   onToggleTaskList: () => void;
   onIncreaseListIndent: () => void;
   onDecreaseListIndent: () => void;
   onToggleBlockquote: () => void;
+  onToggleCodeBlock: () => void;
+  onInsertTable: () => void;
+  onToggleDetails: () => void;
   onSetHorizontalRule: () => void;
   formatActive?: boolean;
   onToggleFormat: () => void;
@@ -107,11 +157,18 @@ export const MobileEditorToolbar = ({
     image: <ImagePlus aria-hidden="true" size={18} strokeWidth={2} />,
     voiceMemo: <Mic aria-hidden="true" size={18} strokeWidth={2} />,
     bold: <Bold aria-hidden="true" size={17} strokeWidth={2.4} />,
+    heading1: <Heading1 aria-hidden="true" size={18} strokeWidth={2.1} />,
+    heading2: <Heading2 aria-hidden="true" size={18} strokeWidth={2.1} />,
+    heading3: <Heading3 aria-hidden="true" size={18} strokeWidth={2.1} />,
     bulletList: <List aria-hidden="true" size={18} strokeWidth={2.2} />,
+    orderedList: <ListOrdered aria-hidden="true" size={18} strokeWidth={2.2} />,
     taskList: <ListTodo aria-hidden="true" size={18} strokeWidth={2.1} />,
     increaseListIndent: <ListIndentIncrease aria-hidden="true" size={18} strokeWidth={2.1} />,
     decreaseListIndent: <ListIndentDecrease aria-hidden="true" size={18} strokeWidth={2.1} />,
     blockquote: <Quote aria-hidden="true" size={17} strokeWidth={2.2} />,
+    codeBlock: <Braces aria-hidden="true" size={17} strokeWidth={2.1} />,
+    table: <Table aria-hidden="true" size={17} strokeWidth={2.1} />,
+    details: <ChevronsDownUp aria-hidden="true" size={17} strokeWidth={2.1} />,
     horizontalRule: <Minus aria-hidden="true" size={18} strokeWidth={2.4} />,
     format: <Type aria-hidden="true" size={18} strokeWidth={2.2} />,
   };
@@ -121,19 +178,33 @@ export const MobileEditorToolbar = ({
     image: onPickImage,
     voiceMemo: onInsertVoiceMemo,
     bold: onToggleBold,
+    heading1: onToggleHeading1,
+    heading2: onToggleHeading2,
+    heading3: onToggleHeading3,
     bulletList: onToggleBulletList,
+    orderedList: onToggleOrderedList,
     taskList: onToggleTaskList,
     increaseListIndent: onIncreaseListIndent,
     decreaseListIndent: onDecreaseListIndent,
     blockquote: onToggleBlockquote,
+    codeBlock: onToggleCodeBlock,
+    table: onInsertTable,
+    details: onToggleDetails,
     horizontalRule: onSetHorizontalRule,
     format: onToggleFormat,
   };
   const activeStates: Partial<Record<MobileEditorToolbarActionId, boolean>> = {
     bold: boldActive,
+    heading1: heading1Active,
+    heading2: heading2Active,
+    heading3: heading3Active,
     bulletList: bulletListActive,
+    orderedList: orderedListActive,
     taskList: taskListActive,
     blockquote: blockquoteActive,
+    codeBlock: codeBlockActive,
+    table: tableActive,
+    details: detailsActive,
     format: formatActive,
   };
 
@@ -151,6 +222,7 @@ export const MobileEditorToolbar = ({
             title={label}
             aria-pressed={activeStates[id]}
             disabled={disabled
+              || (id === "table" && tableActive)
               || (id === "undo" && !undoAvailable)
               || (id === "redo" && !redoAvailable)
               || (id === "increaseListIndent" && !increaseListIndentAvailable)

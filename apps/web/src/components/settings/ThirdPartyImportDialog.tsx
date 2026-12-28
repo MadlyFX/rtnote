@@ -1,52 +1,21 @@
-import { useRef, useState, type DragEvent } from "react";
-import { CheckCircle2, ExternalLink, FileText, FileUp, Folder, LoaderCircle, TriangleAlert, Upload, type LucideIcon } from "lucide-react";
+import { useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { CheckCircle2, ExternalLink, FileUp, Folder, LoaderCircle, TriangleAlert, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import evernoteLogo from "@/assets/import-logos/evernote.svg?url";
-import joplinLogo from "@/assets/import-logos/joplin.svg?url";
-import obsidianLogo from "@/assets/import-logos/obsidian.svg?url";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Notebook } from "@rtnote/shared";
 import type { ImportFile, ImportFormat, ImportIssue } from "@rtnote/shared/note-import/types";
-import type { NoteImportController, NoteImportSnapshot } from "@/lib/note-import/controller";
+import { canConfirmImportDestination, type NoteImportController } from "@/lib/note-import/controller";
 import { EVERNOTE_MIGRATION_BLOG_URL } from "@/lib/routes";
 import { prefersChineseContent } from "@/lib/bilingual-content-locale";
+import { IMPORT_SOURCES } from "./import-sources";
 import { IMPORT_SOURCE_COPY_ZH_CN } from "./third-party-import-sources.zh-CN";
 
-const importSources = {
-  evernote: {
-    label: "Evernote",
-    logo: evernoteLogo,
-    formatHint: ".enex · .zip",
-  },
-  obsidian: {
-    label: "Obsidian",
-    logo: obsidianLogo,
-    formatHint: "Vault folder · .zip",
-  },
-  joplin: {
-    label: "Joplin",
-    logo: joplinLogo,
-    formatHint: ".jex · RAW · .zip",
-  },
-  // A generic document icon: product logos are not used for file formats.
-  docx: {
-    label: "Word",
-    icon: FileText,
-    formatHint: ".docx · .zip",
-  },
-} satisfies Record<ImportFormat, { label: string; formatHint: string } & ({ logo: string } | { icon: LucideIcon })>;
-
-const acceptedFiles: Record<ImportFormat, string> = {
-  evernote: ".enex,.zip,.notes",
-  obsidian: ".zip",
-  joplin: ".zip,.jex",
-  docx: ".docx,.zip,.doc",
-};
-
-export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { controller: NoteImportController; state: NoteImportSnapshot; onOpenMemo: (memoId: string, notebookId: string) => void }) => {
+export const ThirdPartyImportDialog = ({ controller, onOpenMemo }: { controller: NoteImportController; onOpenMemo: (memoId: string, notebookId: string) => void }) => {
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const { t, i18n } = useTranslation();
   const chineseCopy = prefersChineseContent(i18n.resolvedLanguage ?? i18n.language);
   const files = useRef<HTMLInputElement>(null);
@@ -56,14 +25,19 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
   const busy = state.phase === "scanning" || state.phase === "running";
   const summary = state.summary;
   const failure = state.outcome?.failure;
+  const markdown = state.format === "markdown";
+  const allowWorkspaceRoot = !markdown || Boolean(state.keepMarkdownRoot);
+  const canConfirmDestination = canConfirmImportDestination(state);
 
   const selectFiles = (input: HTMLInputElement, folder: boolean) => {
-    const selection = Array.from(input.files ?? []).map(file => ({
+    const selected = Array.from(input.files ?? []);
+    const folderName = folder ? selected[0]?.webkitRelativePath.split("/")[0] : undefined;
+    const selection = selected.map(file => ({
       path: folder ? file.webkitRelativePath.split("/").slice(1).join("/") : file.name,
       file,
       expandArchive: !folder,
     }));
-    controller.select(selection);
+    controller.select(selection, markdown && state.phase === "ready" ? state.parentId : undefined, folderName);
     input.value = "";
   };
 
@@ -99,58 +73,50 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
 
     const dataTransfer = event.dataTransfer;
     if (!dataTransfer) return;
+    const isCurrentDrop = controller.beginDrop();
+    if (!isCurrentDrop()) return;
+    const fallbackFiles = Array.from(dataTransfer.files);
 
     try {
-      const items = Array.from(dataTransfer.items || []);
-      const entries: any[] = [];
-      for (const item of items) {
-        if (typeof item.webkitGetAsEntry === "function") {
-          const entry = item.webkitGetAsEntry();
-          if (entry) entries.push(entry);
-        }
-      }
+      const entries = Array.from(dataTransfer.items, item => item.webkitGetAsEntry?.()).filter(entry => entry != null);
 
       if (entries.length > 0) {
+        if (markdown && entries.length !== 1) {
+          controller.rejectMarkdownSelection();
+          return;
+        }
         const results: ImportFile[] = [];
-        const readEntry = async (entry: any, pathPrefix = ""): Promise<void> => {
-          if (entry.isFile) {
-            const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject));
-            results.push({
-              path: pathPrefix ? `${pathPrefix}/${entry.name}` : entry.name,
-              file,
-              expandArchive: !pathPrefix,
-            });
-          } else if (entry.isDirectory) {
-            const dirReader = entry.createReader();
-            const readAll = async (): Promise<any[]> => {
-              const batch: any[] = await new Promise((resolve, reject) => dirReader.readEntries(resolve, reject));
-              return batch.length > 0 ? [...batch, ...(await readAll())] : [];
-            };
-            const children = await readAll();
-            for (const child of children) {
-              await readEntry(child, pathPrefix ? `${pathPrefix}/${entry.name}` : entry.name);
-            }
+        async function readDirectory(entry: FileSystemDirectoryEntry, pathPrefix: string) {
+          const reader = entry.createReader();
+          while (isCurrentDrop()) {
+            const entries = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+            if (!entries.length) break;
+            for (const child of entries) await readEntry(child, pathPrefix);
           }
-        };
+        }
+        async function readEntry(entry: FileSystemEntry, pathPrefix: string) {
+          if (!isCurrentDrop()) return;
+          const path = pathPrefix ? `${pathPrefix}/${entry.name}` : entry.name;
+          if (entry.isFile) {
+            const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+            if (isCurrentDrop()) results.push({ path, file, expandArchive: !pathPrefix });
+          } else if (entry.isDirectory) {
+            await readDirectory(entry as FileSystemDirectoryEntry, path);
+          }
+        }
 
         for (const entry of entries) {
           if (entry.isDirectory) {
-            const dirReader = entry.createReader();
-            const readAll = async (): Promise<any[]> => {
-              const batch: any[] = await new Promise((resolve, reject) => dirReader.readEntries(resolve, reject));
-              return batch.length > 0 ? [...batch, ...(await readAll())] : [];
-            };
-            const children = await readAll();
-            for (const child of children) {
-              await readEntry(child, "");
-            }
+            await readDirectory(entry as FileSystemDirectoryEntry, "");
           } else {
             await readEntry(entry, "");
           }
         }
 
+        if (!isCurrentDrop()) return;
         if (results.length > 0) {
-          controller.select(results);
+          const entry = entries[0];
+          controller.select(results, undefined, entries.length === 1 && entry?.isDirectory ? entry.name : undefined);
           return;
         }
       }
@@ -158,10 +124,9 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
       // Fall back to simple files if directory traversal is not supported
     }
 
-    const filesList = Array.from(dataTransfer.files || []);
-    if (filesList.length > 0) {
+    if (isCurrentDrop() && fallbackFiles.length > 0) {
       controller.select(
-        filesList.map(file => ({
+        fallbackFiles.map(file => ({
           path: file.name,
           file,
           expandArchive: true,
@@ -194,6 +159,13 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
     const parent = notebook.parentId ? destinationsById.get(notebook.parentId) : undefined;
     return parent ? `${destinationPath(parent)} / ${notebook.name}` : notebook.name;
   };
+  const destination = destinationsById.get(state.parentId);
+  const selectedParentId = markdown ? destination?.id : state.parentId;
+  const destinationValue = selectedParentId || (!state.parentId && allowWorkspaceRoot ? "__root" : "");
+  const markdownDestination = [
+    destination ? destinationPath(destination) : undefined,
+    state.keepMarkdownRoot ? state.markdownFolderName : undefined,
+  ].filter(Boolean).join(" / ");
   const openResult = (memoId: string, notebookId: string) => {
     controller.hide();
     onOpenMemo(memoId, notebookId);
@@ -208,9 +180,9 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
     >
       <DialogContent className="flex max-h-[90dvh] flex-col gap-5 overflow-hidden sm:max-w-xl">
         <DialogHeader className="space-y-2">
-          <DialogTitle className="px-8 text-lg font-semibold tracking-tight sm:pl-0">{t("noteImport.title")}</DialogTitle>
+          <DialogTitle className="px-8 text-lg font-semibold tracking-tight sm:pl-0">{t(markdown ? "noteImport.markdownImport" : "noteImport.title")}</DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground leading-normal">
-            {t("noteImport.description")}
+            {t(markdown ? "noteImport.markdownAttachmentHint" : "noteImport.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -230,7 +202,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                     if (value) controller.setFormat(value as ImportFormat);
                   }}
                 >
-                  {Object.entries(importSources).map(([format, source]) => {
+                  {Object.entries(IMPORT_SOURCES).map(([format, source]) => {
                     const zhCopy = chineseCopy ? IMPORT_SOURCE_COPY_ZH_CN[format] : undefined;
                     const label = zhCopy?.label ?? source.label;
                     const formatHint = zhCopy?.formatHint ?? source.formatHint;
@@ -281,7 +253,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                   {t("noteImport.dropzoneTitle")}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {t("noteImport.dropzoneHint")}
+                  {t(markdown ? "noteImport.markdownHint" : state.format === "notion" ? "noteImport.notionHint" : "noteImport.dropzoneHint")}
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -293,7 +265,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                     onClick={() => files.current?.click()}
                   >
                     <FileUp className="size-3.5" />
-                    {t("noteImport.files")}
+                    {t(markdown ? "noteImport.chooseMarkdownFile" : "noteImport.files")}
                   </Button>
                   <Button
                     type="button"
@@ -310,13 +282,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                 <div className="mt-3.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span>{t("noteImport.supportedFormats")}</span>
                   <span className="font-mono rounded border border-border/50 bg-background/80 px-1.5 py-0.5 text-foreground/80">
-                    {state.format === "evernote"
-                      ? ".enex · .zip"
-                      : state.format === "obsidian"
-                        ? "Vault · .zip"
-                        : state.format === "docx"
-                          ? ".docx · .zip"
-                          : ".jex · RAW · .zip"}
+                    {IMPORT_SOURCES[state.format].dropHint}
                   </span>
                 </div>
               </div>
@@ -326,10 +292,10 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
           <input
             ref={files}
             type="file"
-            multiple
+            multiple={!markdown}
             className="hidden"
             data-testid="note-import-files"
-            accept={acceptedFiles[state.format]}
+            accept={IMPORT_SOURCES[state.format].accept}
             onChange={event => selectFiles(event.currentTarget, false)}
           />
           <input
@@ -346,7 +312,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
             <div className="flex flex-col items-center justify-center rounded-xl border border-border/60 bg-muted/20 py-10 px-6 text-center" role="status">
               <LoaderCircle className="size-8 animate-spin text-primary" />
               <p className="mt-3 text-sm font-medium text-foreground">{t("noteImport.scanning")}</p>
-              <p className="mt-1 max-w-md truncate font-mono text-xs text-muted-foreground" title={state.scanningPath}>
+              <p className="mt-1 line-clamp-2 max-w-md break-all font-mono text-xs text-muted-foreground">
                 {state.scanningPath}
               </p>
             </div>
@@ -367,12 +333,12 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-foreground">{t("noteImport.destination")}</label>
-                <Select value={state.parentId || "__root"} onValueChange={value => controller.setParent(value === "__root" ? "" : value)}>
+                <Select value={destinationValue} onValueChange={value => controller.setParent(value === "__root" ? "" : value)}>
                   <SelectTrigger aria-label={t("noteImport.destination")} className="w-full">
-                    <SelectValue />
+                    <SelectValue placeholder={t("noteImport.errors.chooseMarkdownDestination")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__root">{t("noteImport.topLevel")}</SelectItem>
+                    {allowWorkspaceRoot && <SelectItem value="__root">{t("noteImport.topLevel")}</SelectItem>}
                     {state.destinations.map(notebook => (
                       <SelectItem value={notebook.id} key={notebook.id}>
                         {destinationPath(notebook)}
@@ -380,7 +346,48 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                     ))}
                   </SelectContent>
                 </Select>
+                {markdown && state.destinationStatus === "loading" && (
+                  <p role="status" className="text-xs text-muted-foreground">{t("workspace.loading.notebooks")}</p>
+                )}
+                {markdown && state.destinationStatus === "error" && (
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <p role="status">{t("noteImport.destinationLoadFailed")}</p>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => void controller.refreshDestinations()}>{t("common.refresh")}</Button>
+                  </div>
+                )}
+                {markdown && state.destinationStatus === "ready" && state.parentId && !destination && (
+                  <p role="status" className="text-xs text-muted-foreground">{errorText("missingParent")}</p>
+                )}
               </div>
+              {markdown && state.markdownFolderName && (
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-medium" htmlFor="note-import-keep-markdown-root">{t("noteImport.keepMarkdownRoot")}</label>
+                  <Switch id="note-import-keep-markdown-root" checked={Boolean(state.keepMarkdownRoot)} onCheckedChange={controller.setKeepMarkdownRoot} />
+                </div>
+              )}
+              {markdown && canConfirmDestination && markdownDestination && (
+                <p className="break-words text-xs text-muted-foreground">{t("noteImport.markdownRootDestination", { path: markdownDestination })}</p>
+              )}
+              {markdown || state.format === "notion" ? (
+                <p className="text-xs text-muted-foreground">{t(markdown ? "noteImport.markdownTimesHint" : "noteImport.notionTimesHint")}</p>
+              ) : null}
+              {state.importedBefore > 0 ? (
+                <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                  <p className="text-xs font-medium text-foreground" role="status">{t("noteImport.importedBefore", { count: state.importedBefore })}</p>
+                  <div className="flex items-center justify-between gap-3">
+                    <label className="text-xs text-foreground" htmlFor="note-import-skip-imported">{t("noteImport.skipImported")}</label>
+                    <Switch id="note-import-skip-imported" aria-describedby="note-import-skip-imported-hint" checked={state.skipImported} onCheckedChange={controller.setSkipImported} />
+                  </div>
+                  <p id="note-import-skip-imported-hint" className="text-xs text-muted-foreground">{t("noteImport.skipImportedHint")}</p>
+                </div>
+              ) : null}
+              {markdown && !state.markdownFolderName && (
+                <p className="text-xs text-muted-foreground">
+                  {t("noteImport.markdownAttachmentHint")}{" "}
+                  <button type="button" className="cursor-pointer text-foreground underline underline-offset-2" onClick={() => directory.current?.click()}>{t("noteImport.folder")}</button>
+                </p>
+              )}
+              {(!markdown || Boolean(summary?.notebooks)) && (
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-muted-foreground">{t("noteImport.folderPreview")}</span>
                 <div className="max-h-48 overflow-y-auto rounded-lg border border-border/70 bg-card p-3">
@@ -403,6 +410,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                   ) : null}
                 </div>
               </div>
+              )}
             </div>
           ) : null}
 
@@ -422,7 +430,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                   style={{ width: `${state.progress.total ? (state.progress.completed / state.progress.total) * 100 : 0}%` }}
                 />
               </div>
-              <p className="truncate font-mono text-xs text-muted-foreground" title={state.progress.path}>
+              <p className="line-clamp-2 break-all font-mono text-xs text-muted-foreground">
                 {state.progress.path}
               </p>
             </div>
@@ -468,9 +476,10 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
                     : state.outcome.completed === summary?.notes
                       ? "noteImport.complete"
                       : "noteImport.incomplete",
-                  { completed: state.outcome.completed, total: summary?.notes ?? 0 }
+                  { completed: state.outcome.completed - (state.outcome.cancelled || state.outcome.completed !== summary?.notes ? 0 : state.outcome.skipped), total: summary?.notes ?? 0 }
                 )}
               </p>
+              {state.outcome.skipped ? <p className="text-xs text-muted-foreground">{t("noteImport.skippedResult", { count: state.outcome.skipped })}</p> : null}
               {state.outcome.syncPending ? <p className="text-xs text-amber-700">{t("noteImport.syncPending")}</p> : null}
               {failure && !state.results.some(result => result.key === failure.key) ? (
                 <p className="break-all text-xs text-destructive">
@@ -522,7 +531,7 @@ export const ThirdPartyImportDialog = ({ controller, state, onOpenMemo }: { cont
               {t(busy ? "noteImport.cancel" : "noteImport.close")}
             </Button>
             {state.phase === "ready" ? (
-              <Button size="sm" disabled={!summary?.notes || summary.errors > 0} onClick={controller.run}>
+              <Button size="sm" disabled={!summary?.notes || summary.errors > 0 || !canConfirmDestination} onClick={controller.run}>
                 {t("noteImport.confirm")}
               </Button>
             ) : null}

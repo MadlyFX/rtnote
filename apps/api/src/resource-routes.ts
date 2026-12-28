@@ -1,6 +1,7 @@
 import { resolveResourceUploadMimeType, ResourceUpdateSchema, type MemoDetail, type Resource } from "@rtnote/shared";
 import { zValidator } from "@hono/zod-validator";
 import type { Context, Hono } from "hono";
+import { z } from "zod";
 import { auditStatement } from "./audit";
 import type { AppContext, AppEnv, AuditActor } from "./api-context";
 import { AppError } from "./app-error";
@@ -19,7 +20,11 @@ import {
   type ResourceRow,
   type ResourceStatsRow,
 } from "./resource-service";
-import type { initiateResourceUpload as initiateResourceUploadService } from "./resource-upload-service";
+import { findResourceUsage, RESOURCE_USAGE_MAX_IDS } from "./resource-usage-service";
+import type {
+  getResourceUploadStatus as getResourceUploadStatusService,
+  initiateResourceUpload as initiateResourceUploadService,
+} from "./resource-upload-service";
 import { getAuditActor, getWorkspaceId, requireAnyScopes, requireScopes } from "./request-auth";
 import {
   assertNotebookAccess,
@@ -59,12 +64,14 @@ type ResourceRouteDependencies = {
     includeDeleted?: boolean,
   ) => Promise<ResourceRow | null>;
   initiateResourceUpload: typeof initiateResourceUploadService;
+  getResourceUploadStatus: typeof getResourceUploadStatusService;
   uploadResourcePart: (
     context: AppContext,
     uploadId: string,
     partNumber: number,
     body: ReadableStream<Uint8Array>,
     byteSize: number,
+    contentMd5?: string,
   ) => Promise<{ partNumber: number; byteSize: number }>;
   completeResourceUpload: (
     context: AppContext,
@@ -82,6 +89,10 @@ type ResourceRouteDependencies = {
     actor: AuditActor;
   }) => Promise<Resource>;
 };
+
+const resourceUsageSchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(200)).min(1).max(RESOURCE_USAGE_MAX_IDS),
+});
 
 const MAX_LEGACY_RESOURCE_UPLOAD_BYTES = 100 * 1024 * 1024;
 
@@ -186,6 +197,18 @@ export const registerResourceRoutes = (
       resources: rows.results.map(mapResourceListItem),
       summary: mapResourceStorageSummary(stats),
     });
+  });
+
+  app.post("/api/v1/resources/usage", zValidator("json", resourceUsageSchema), async (context) => {
+    const denied = requireScopes(context, "read:resources");
+    if (denied) return denied;
+    const usage = await findResourceUsage(
+      context.env.storage.db,
+      getWorkspaceId(context),
+      context.req.valid("json").ids,
+      await resolveRequestNotebookAccess(context),
+    );
+    return context.json({ usage });
   });
 
   app.post("/api/v1/memos/:id/resources", async (context) => {
@@ -303,6 +326,24 @@ export const registerResourceRoutes = (
     }
   });
 
+  app.get("/api/v1/resource-uploads/:id", async (context) => {
+    const denied = requireAnyScopes(context, ["write:memos"], ["write:resources"]);
+    if (denied) return denied;
+    try {
+      await assertUploadMemoAccess(
+        context,
+        context.req.param("id"),
+        await resolveRequestNotebookAccess(context),
+        "read a resource upload for this memo",
+      );
+      const upload = await dependencies.getResourceUploadStatus(context, context.req.param("id"));
+      context.header("Cache-Control", "no-store");
+      return context.json({ upload });
+    } catch (error) {
+      return appErrorResponse(context, error);
+    }
+  });
+
   app.put("/api/v1/resource-uploads/:id/parts/:partNumber", async (context) => {
     const denied = requireAnyScopes(context, ["write:memos"], ["write:resources"]);
     if (denied) return denied;
@@ -335,6 +376,7 @@ export const registerResourceRoutes = (
         Number(context.req.param("partNumber")),
         body,
         byteSize,
+        context.req.query("md5"),
       );
       return context.json({ part });
     } catch (error) {

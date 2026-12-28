@@ -865,7 +865,10 @@ export const es = {
       "discardingConflicts": "Usando versiones en la nube",
       "retry": "{{count}} elementos de sincronización requieren atención",
       "pending": "{{count}} pendientes",
-      "synced": "Sincronizado"
+      "synced": "Sincronizado",
+      "uploadingProgress": "Subiendo {{uploaded}} / {{total}} ({{percent}}%)",
+      "confirmingUpload": "Confirmando subida…",
+      "uploadConfirmed": "Subida confirmada: {{filename}}"
     },
     "syncDetails": {
       "title": "Detalles de sincronización",
@@ -892,6 +895,9 @@ export const es = {
       "reportContentPrompt": "Describe qué ha ocurrido, qué esperabas y cualquier paso que pueda ayudar a reproducir el problema de sincronización.",
       "reportDiagnosticsHeading": "Diagnósticos de sincronización capturados automáticamente",
       "reportDiagnosticsNotice": "RTNote generó y anonimizó estos diagnósticos localmente. Revísalos antes de enviarlos.",
+      "stagedTitle": "Adjuntos pendientes de subir",
+      "stagedProgress": "Subido {{uploaded}} / {{total}} ({{percent}}%), se reanudará en la próxima sincronización",
+      "stagedPending": "Esperando subida ({{total}})",
       "operations": {
         "memo_create": "Crear nota",
         "memo_update": "Actualizar nota",
@@ -1084,6 +1090,9 @@ export const es = {
     },
     "showDescendantNotesTitle": "Mostrar notas de subcuadernos",
     "showDescendantNotesAria": "Mostrar notas de subcuadernos en los cuadernos superiores",
+    "tapBodyToEditTitle": "Tocar el texto para editar",
+    "tapBodyToEditDescription": "Al activarlo, tocar el texto o un espacio del cuerpo en la vista de lectura abre la edición en ese punto. Si está desactivado, toca dos veces o usa el botón de editar.",
+    "tapBodyToEditAria": "Tocar el cuerpo de la nota en la vista de lectura para empezar a editar",
     "loginItem": {
       "title": "Abrir al iniciar sesión",
       "aria": "Iniciar RTNote al arrancar el sistema",
@@ -2127,7 +2136,28 @@ export const es = {
     "openInNewWindow": "Abrir en una ventana nueva",
     "deleteTitle": "Eliminar archivo adjunto",
     "deleteDescription": "El archivo adjunto se eliminará permanentemente del almacenamiento. Los enlaces relacionados en la nota ya no se abrirán. Esta acción no se puede deshacer.",
-    "deleteAria": "Eliminar archivo adjunto {{filename}}"
+    "deleteAria": "Eliminar archivo adjunto {{filename}}",
+    "select": "Seleccionar",
+    "exitSelection": "Listo",
+    "selectAll": "Seleccionar todo",
+    "deselectAll": "Deseleccionar todo",
+    "selectedCount": "{{count}} seleccionados",
+    "deleteSelected": "Eliminar seleccionados ({{count}})",
+    "selectAria": "Seleccionar archivo adjunto {{filename}}",
+    "batchDeleteTitle": "Eliminar {{count}} archivos adjuntos",
+    "batchDeleteDescription": "Los {{count}} archivos adjuntos seleccionados se eliminarán permanentemente del almacenamiento. Los enlaces relacionados en las notas ya no se abrirán. Esta acción no se puede deshacer.",
+    "batchDeletePartial": "Se eliminaron {{deleted}} archivos adjuntos, pero fallaron {{failed}}. Los elementos con error siguen seleccionados para reintentar.",
+    "batchDeleteFailed": "No se pudieron eliminar {{failed}} archivos adjuntos seleccionados. Inténtalo de nuevo.",
+    "batchDeleteDone": "Archivos adjuntos eliminados: {{count}}.",
+    "usageChecking": "Comprobando qué notas usan los archivos adjuntos…",
+    "usageUnknown": "Uso desconocido",
+    "usageInNotes": "Usado en notas: {{count}}",
+    "usageOlderVersions": "Solo en versiones anteriores de su nota",
+    "usageNone": "No se usa en ninguna nota",
+    "batchDeleteUnchecked": "No se pudo comprobar si las notas siguen usando estos archivos adjuntos. Es posible que las imágenes y los enlaces de tus notas dejen de funcionar.",
+    "batchDeleteUsed": "Todavía se usan en notas: {{count}}. Sus imágenes y enlaces dejarán de funcionar.",
+    "batchDeleteOlder": "Usados solo en versiones anteriores de notas: {{count}}. Si restauras una de esas versiones, la imagen o el enlace no funcionará.",
+    "batchDeleteUnused": "Ninguno de estos archivos adjuntos se usa en una nota. No se comprueban las versiones anteriores de otras notas."
   },
   "tagsDialog": {
     "title": "Etiquetas",
@@ -2385,7 +2415,10 @@ export const es = {
       "imageCompressing": "Comprimiendo imagen",
       "imagePreparing": "Procesando imagen",
       "waitingToUpload": "Esperando para subir",
-      "fileUploading": "Subiendo archivo"
+      "fileUploading": "Subiendo archivo",
+      "uploadingProgress": "Subiendo {{percent}}% ({{uploaded}} / {{total}})",
+      "confirmingUpload": "Confirmando en el servidor…",
+      "uploadConfirmed": "Subida confirmada"
     },
     "notebookFallback": "Cuaderno",
     "saveAndBack": "Guardar y volver a la lista",

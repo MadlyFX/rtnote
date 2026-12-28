@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import Lightbox from "yet-another-react-lightbox";
@@ -19,6 +19,9 @@ import {
   X,
   Loader2,
   Trash2,
+  CheckSquare,
+  Check,
+  AlertCircle,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -26,7 +29,7 @@ import { ButtonTooltip } from "@/components/ui/button-tooltip";
 import { formatDateTime } from "@/lib/utils";
 import { WORKSPACE_PAGE_TITLE_CLASSNAME } from "@/lib/workspace-ui";
 import type { RTNoteRepository } from "@/lib/repository";
-import { isPdfAttachment, type ResourceListItem } from "@rtnote/shared";
+import { isPdfAttachment, type ResourceListItem, type ResourceUsage } from "@rtnote/shared";
 import { PdfViewer } from "@/components/pdf/PdfViewer";
 import { PdfThumbnail } from "@/components/pdf/PdfThumbnail";
 import { AttachmentFileIcon } from "@/components/attachments/AttachmentFileIcon";
@@ -34,6 +37,14 @@ import { AppConfirmDialog } from "@/components/dialogs/ConfirmDialogs";
 import { ExecutionCenterButton } from "@/components/execution/ExecutionCenterButton";
 
 import { formatBytes } from "@/lib/format-bytes";
+import { api } from "@/lib/api";
+import {
+  areAllFilteredResourcesSelected,
+  deleteSelectedResources,
+  reconcileSelectedResourceIds,
+  toggleSelectAllFilteredResources,
+  toggleSelectedResourceId,
+} from "@/lib/assets-selection";
 
 export { formatBytes } from "@/lib/format-bytes";
 
@@ -73,6 +84,10 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [pdfPreview, setPdfPreview] = useState<ResourceListItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ResourceListItem | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchDeleteConfirmOpen, setBatchDeleteConfirmOpen] = useState(false);
+  const [batchDeleteFeedback, setBatchDeleteFeedback] = useState<{ message: string; failed: boolean } | null>(null);
 
   // Query resources
   const resourcesQuery = useQuery({
@@ -95,6 +110,64 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
       await queryClient.invalidateQueries({ queryKey: ["resources"] });
     },
   });
+
+  const batchDeleteMutation = useMutation({
+    mutationFn: (resourceIds: string[]) =>
+      deleteSelectedResources({
+        resourceIds,
+        deleteResource: (resourceId) => repository.deleteResource(resourceId),
+      }),
+    onSuccess: async (result) => {
+      if (result.deletedIds.length > 0) {
+        await queryClient.invalidateQueries({ queryKey: ["resources"] });
+      }
+      if (result.failed.length === 0) {
+        setBatchDeleteConfirmOpen(false);
+        setBatchDeleteFeedback({ message: t("assets.batchDeleteDone", { count: result.deletedIds.length }), failed: false });
+        setSelectedIds(new Set());
+        setSelectionMode(false);
+        return;
+      }
+      const failedSet = new Set(result.failed.map((item) => item.id));
+      setSelectedIds(failedSet);
+      if (result.deletedIds.length > 0) {
+        setBatchDeleteConfirmOpen(false);
+        setBatchDeleteFeedback({
+          message: t("assets.batchDeletePartial", {
+            deleted: result.deletedIds.length,
+            failed: result.failed.length,
+          }),
+          failed: true,
+        });
+      }
+    },
+  });
+
+  // One lookup when selecting starts, and a fresh one before the confirmation.
+  const usageIds = resources.map((resource) => resource.id);
+  const usageQuery = useQuery({
+    queryKey: ["resources", "usage", usageIds],
+    queryFn: async () => new Map((await api.getResourceUsage(usageIds)).usage.map((item) => [item.id, item])),
+    enabled: selectionMode && usageIds.length > 0,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const usage: ReadonlyMap<string, ResourceUsage> | undefined = usageQuery.isError ? undefined : usageQuery.data;
+  const usageLabel = (resourceId: string) => {
+    const item = usage?.get(resourceId);
+    if (!item) return usageQuery.isFetching ? t("assets.usageChecking") : t("assets.usageUnknown");
+    if (item.noteCount > 0) return t("assets.usageInNotes", { count: item.noteCount });
+    return item.inOlderVersions ? t("assets.usageOlderVersions") : t("assets.usageNone");
+  };
+  const renderUsageBadge = (resourceId: string) => (
+    <span
+      className={`inline-flex w-fit rounded px-1.5 py-0.5 text-[11px] font-medium ${
+        usage?.get(resourceId)?.noteCount ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
+      }`}
+    >
+      {usageLabel(resourceId)}
+    </span>
+  );
 
   const requestResourceDelete = (resource: ResourceListItem) => {
     deleteMutation.reset();
@@ -122,6 +195,57 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
       return true;
     });
   }, [resources, filterType, searchQuery]);
+
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const reconciled = reconcileSelectedResourceIds(current, filteredResources);
+      return reconciled.size === current.size ? current : reconciled;
+    });
+  }, [filteredResources]);
+
+  const exitSelectionMode = useCallback(() => {
+    if (batchDeleteMutation.isPending) return;
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    setBatchDeleteConfirmOpen(false);
+    setBatchDeleteFeedback(null);
+    batchDeleteMutation.reset();
+  }, [batchDeleteMutation]);
+
+  useEffect(() => {
+    if (!selectionMode || batchDeleteConfirmOpen || deleteTarget || lightboxIndex !== null || pdfPreview) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        exitSelectionMode();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectionMode, batchDeleteConfirmOpen, deleteTarget, lightboxIndex, pdfPreview, exitSelectionMode]);
+
+  const selectedCount = selectedIds.size;
+  const allFilteredSelected = areAllFilteredResourcesSelected(selectedIds, filteredResources);
+
+  const selectedResources = resources.filter((resource) => selectedIds.has(resource.id));
+  const usedSelection = selectedResources.filter((resource) => usage?.get(resource.id)?.noteCount);
+  const olderSelection = selectedResources.filter((resource) => {
+    const item = usage?.get(resource.id);
+    return item && !item.noteCount && item.inOlderVersions;
+  });
+  const usageMissing = !usageQuery.isFetching && selectedResources.some((resource) => !usage?.has(resource.id));
+
+  const toggleResourceSelection = (resourceId: string) => {
+    setBatchDeleteFeedback(null);
+    setSelectedIds((current) => toggleSelectedResourceId(current, resourceId));
+  };
+
+  const handleToggleSelectAll = () => {
+    setBatchDeleteFeedback(null);
+    setSelectedIds((current) => toggleSelectAllFilteredResources(current, filteredResources));
+  };
 
   // Lightbox slides
   const imageResources = useMemo(() => {
@@ -260,7 +384,34 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
               )}
             </div>
 
-            {/* Layout switches */}
+            {/* Multi-select & Layout switches */}
+            <ButtonTooltip title={selectionMode ? t("assets.exitSelection") : t("assets.select")}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectionMode) {
+                    exitSelectionMode();
+                  } else {
+                    setBatchDeleteFeedback(null);
+                    setSelectionMode(true);
+                  }
+                }}
+                disabled={!selectionMode && filteredResources.length === 0}
+                aria-label={selectionMode ? t("assets.exitSelection") : t("assets.select")}
+                aria-pressed={selectionMode}
+                className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                  selectionMode
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {selectionMode ? t("assets.exitSelection") : t("assets.select")}
+                </span>
+              </button>
+            </ButtonTooltip>
+
             <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50/50 p-0.5">
               <ButtonTooltip title={t("assets.gridView")}>
                 <button
@@ -289,6 +440,73 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
             </div>
           </div>
         </div>
+        {selectionMode ? (
+          <div className="mx-auto mt-3 flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={filteredResources.length === 0 || batchDeleteMutation.isPending}
+                onClick={handleToggleSelectAll}
+              >
+                {allFilteredSelected ? t("assets.deselectAll") : t("assets.selectAll")}
+              </Button>
+              <span className="text-xs font-medium text-slate-600" role="status">
+                {t("assets.selectedCount", { count: selectedCount })}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                className="h-7 gap-1 px-2.5 text-xs"
+                disabled={selectedCount === 0 || batchDeleteMutation.isPending}
+                onClick={() => {
+                  batchDeleteMutation.reset();
+                  void usageQuery.refetch();
+                  setBatchDeleteConfirmOpen(true);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t("assets.deleteSelected", { count: selectedCount })}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2.5 text-xs text-slate-600"
+                disabled={batchDeleteMutation.isPending}
+                onClick={exitSelectionMode}
+              >
+                {t("common.cancel")}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {batchDeleteFeedback ? (
+          <div
+            role="status"
+            className={`mx-auto mt-3 flex w-full max-w-4xl items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+              batchDeleteFeedback.failed ? "border-rose-200 bg-rose-50 text-rose-700" : "border-slate-200 bg-slate-50 text-slate-700"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              {batchDeleteFeedback.failed ? <AlertCircle className="h-4 w-4 shrink-0" /> : <Check className="h-4 w-4 shrink-0" />}
+              {batchDeleteFeedback.message}
+            </span>
+            <button
+              type="button"
+              aria-label={t("common.close")}
+              onClick={() => setBatchDeleteFeedback(null)}
+              className="rounded p-0.5 hover:bg-slate-900/5"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {/* Main Content Area */}
@@ -314,33 +532,61 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
           ) : layoutMode === "grid" ? (
             /* Grid View */
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
-              {filteredResources.map((resource) => (
+              {filteredResources.map((resource) => {
+                const isSelected = selectedIds.has(resource.id);
+                return (
                 <div
                   key={resource.id}
-                  className="group relative flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-card shadow-sm transition-all duration-200 hover:border-slate-300 hover:shadow-md"
+                  className={`group relative flex flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-all duration-200 hover:shadow-md ${
+                    selectionMode && isSelected
+                      ? "border-slate-900 ring-2 ring-slate-900/15"
+                      : "border-slate-200 hover:border-slate-300"
+                  }`}
                 >
-                  <ButtonTooltip title={t("assets.deleteAria", { filename: resource.filename || resource.id })}>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t("assets.deleteAria", { filename: resource.filename || resource.id })}
-                      className="rtnote-reveal-on-touch absolute right-2 top-2 z-10 h-8 w-8 bg-card/90 text-slate-500 opacity-0 shadow-sm transition-opacity hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
-                      onClick={() => requestResourceDelete(resource)}
+                  {selectionMode ? (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                        isSelected
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-300 bg-card/90 text-transparent"
+                      }`}
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </ButtonTooltip>
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                  ) : (
+                    <ButtonTooltip title={t("assets.deleteAria", { filename: resource.filename || resource.id })}>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t("assets.deleteAria", { filename: resource.filename || resource.id })}
+                        className="rtnote-reveal-on-touch absolute right-2 top-2 z-10 h-8 w-8 bg-card/90 text-slate-500 opacity-0 shadow-sm transition-opacity hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
+                        onClick={() => requestResourceDelete(resource)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </ButtonTooltip>
+                  )}
                   {/* Thumbnail area */}
                   <div
-                    role="button"
+                    role={selectionMode ? "checkbox" : "button"}
+                    aria-checked={selectionMode ? isSelected : undefined}
                     tabIndex={0}
-                    aria-label={getResourceOpenLabel(resource)}
-                    onClick={() => handleResourceOpen(resource)}
+                    aria-label={
+                      selectionMode
+                        ? `${t("assets.selectAria", { filename: resource.filename || resource.id })}, ${usageLabel(resource.id)}`
+                        : getResourceOpenLabel(resource)
+                    }
+                    onClick={() => (selectionMode ? toggleResourceSelection(resource.id) : handleResourceOpen(resource))}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        handleResourceOpen(resource);
+                        if (selectionMode) {
+                          toggleResourceSelection(resource.id);
+                        } else {
+                          handleResourceOpen(resource);
+                        }
                       }
                     }}
                     className="relative aspect-square w-full cursor-pointer overflow-hidden bg-slate-50 flex items-center justify-center border-b border-slate-100"
@@ -368,16 +614,18 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
                       </div>
                     )}
                     {/* Hover detail overlay */}
-                    <div className="absolute inset-0 bg-slate-900/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100 flex items-center justify-center">
-                      <span className="rounded bg-card/90 px-2.5 py-1.5 text-xs font-semibold text-slate-800 shadow flex items-center gap-1">
-                        {resource.kind === "image"
-                          ? t("assets.previewImage")
-                          : isPdfAttachment(resource.mimeType, resource.filename)
-                            ? t("pdfViewer.fullscreen")
-                            : t("assets.downloadOpen")}
-                        <ExternalLink className="h-3 w-3" />
-                      </span>
-                    </div>
+                    {!selectionMode ? (
+                      <div className="absolute inset-0 bg-slate-900/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100 flex items-center justify-center">
+                        <span className="rounded bg-card/90 px-2.5 py-1.5 text-xs font-semibold text-slate-800 shadow flex items-center gap-1">
+                          {resource.kind === "image"
+                            ? t("assets.previewImage")
+                            : isPdfAttachment(resource.mimeType, resource.filename)
+                              ? t("pdfViewer.fullscreen")
+                              : t("assets.downloadOpen")}
+                          <ExternalLink className="h-3 w-3" />
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* Metadata area */}
@@ -391,6 +639,7 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
                       <span>{formatBytes(resource.byteSize)}</span>
                       <span>{(resource.mimeType?.split("/")[1] || resource.kind).toUpperCase()}</span>
                     </span>
+                    {selectionMode ? <span className="mt-1.5">{renderUsageBadge(resource.id)}</span> : null}
                     <ButtonTooltip title={
                       resource.memoDeleted
                         ? t("assets.deletedMemo")
@@ -402,29 +651,61 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
                     </ButtonTooltip>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             /* List View */
             <div className="flex flex-col gap-2.5">
-              {filteredResources.map((resource) => (
+              {filteredResources.map((resource) => {
+                const isSelected = selectedIds.has(resource.id);
+                return (
                 <div
                   key={resource.id}
-                  className="group relative flex items-center gap-3.5 rounded-xl border border-slate-200/80 bg-card p-3.5 text-left transition-all duration-200 hover:border-slate-300 hover:shadow-sm"
+                  role={selectionMode ? "checkbox" : undefined}
+                  aria-checked={selectionMode ? isSelected : undefined}
+                  aria-label={selectionMode ? `${t("assets.selectAria", { filename: resource.filename || resource.id })}, ${usageLabel(resource.id)}` : undefined}
+                  tabIndex={selectionMode ? 0 : undefined}
+                  onClick={selectionMode ? () => toggleResourceSelection(resource.id) : undefined}
+                  onKeyDown={selectionMode ? (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      toggleResourceSelection(resource.id);
+                    }
+                  } : undefined}
+                  className={`group relative flex items-center gap-3.5 rounded-xl border bg-card p-3.5 text-left transition-all duration-200 hover:shadow-sm ${
+                    selectionMode
+                      ? `cursor-pointer ${isSelected ? "border-slate-900 ring-2 ring-slate-900/15" : "border-slate-200/80 hover:border-slate-300"}`
+                      : "border-slate-200/80 hover:border-slate-300"
+                  }`}
                 >
+                  {selectionMode ? (
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                        isSelected
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-300 bg-card text-transparent"
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                  ) : null}
                   {/* Left Icon/Thumbnail */}
                   <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label={getResourceOpenLabel(resource)}
-                    onClick={() => handleResourceOpen(resource)}
-                    onKeyDown={(event) => {
+                    role={selectionMode ? undefined : "button"}
+                    tabIndex={selectionMode ? undefined : 0}
+                    aria-label={selectionMode ? undefined : getResourceOpenLabel(resource)}
+                    onClick={selectionMode ? undefined : () => handleResourceOpen(resource)}
+                    onKeyDown={selectionMode ? undefined : (event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         handleResourceOpen(resource);
                       }
                     }}
-                    className="relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-slate-50/50"
+                    className={`relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-slate-50/50 ${
+                      selectionMode ? "" : "cursor-pointer"
+                    }`}
                   >
                     {resource.kind === "image" ? (
                       <img
@@ -457,34 +738,40 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
                     <span className="mt-1 block truncate text-xs text-slate-500">
                       {t("assets.sourceMemo", { source: getResourceMemoSource(resource) })}
                     </span>
+                    {selectionMode ? <span className="mt-1.5 block">{renderUsageBadge(resource.id)}</span> : null}
                   </div>
 
                   {/* Right Actions */}
-                  <ButtonTooltip title={t("assets.deleteAria", { filename: resource.filename || resource.id })}>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t("assets.deleteAria", { filename: resource.filename || resource.id })}
-                      className="rtnote-reveal-on-touch h-8 w-8 text-slate-350 opacity-0 transition-all duration-150 hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
-                      onClick={() => requestResourceDelete(resource)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </ButtonTooltip>
-                  <ButtonTooltip title={t("assets.openInNewWindow")}>
-                    <a
-                      href={resource.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={t("assets.openInNewWindow")}
-                      className="rtnote-reveal-on-touch flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-0 transition-all duration-150 hover:bg-slate-50 hover:text-slate-800 focus:opacity-100 focus-within:opacity-100 group-hover:opacity-100"
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                    </a>
-                  </ButtonTooltip>
+                  {!selectionMode ? (
+                    <>
+                      <ButtonTooltip title={t("assets.deleteAria", { filename: resource.filename || resource.id })}>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          aria-label={t("assets.deleteAria", { filename: resource.filename || resource.id })}
+                          className="rtnote-reveal-on-touch h-8 w-8 text-slate-350 opacity-0 transition-all duration-150 hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
+                          onClick={() => requestResourceDelete(resource)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </ButtonTooltip>
+                      <ButtonTooltip title={t("assets.openInNewWindow")}>
+                        <a
+                          href={resource.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={t("assets.openInNewWindow")}
+                          className="rtnote-reveal-on-touch flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-0 transition-all duration-150 hover:bg-slate-50 hover:text-slate-800 focus:opacity-100 focus-within:opacity-100 group-hover:opacity-100"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      </ButtonTooltip>
+                    </>
+                  ) : null}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -526,6 +813,44 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter }: Asset
           }}
           onConfirm={() => deleteMutation.mutate(deleteTarget.id)}
         />
+      ) : null}
+      {batchDeleteConfirmOpen ? (
+        <AppConfirmDialog
+          title={t("assets.batchDeleteTitle", { count: selectedCount })}
+          description={t("assets.batchDeleteDescription", { count: selectedCount })}
+          confirmLabel={t("assets.deleteSelected", { count: selectedCount })}
+          error={
+            batchDeleteMutation.data?.failed.length
+              ? t("assets.batchDeleteFailed", { failed: batchDeleteMutation.data.failed.length })
+              : batchDeleteMutation.error instanceof Error
+                ? batchDeleteMutation.error.message
+                : null
+          }
+          isWorking={batchDeleteMutation.isPending || usageQuery.isFetching}
+          onCancel={() => {
+            if (batchDeleteMutation.isPending) return;
+            batchDeleteMutation.reset();
+            setBatchDeleteConfirmOpen(false);
+          }}
+          onConfirm={() => batchDeleteMutation.mutate([...selectedIds])}
+        >
+          <div className="space-y-2 px-5 py-4 text-xs leading-5 text-slate-600" role="status">
+            {usageQuery.isFetching ? <p>{t("assets.usageChecking")}</p> : null}
+            {usageMissing ? <p className="font-medium text-amber-800">{t("assets.batchDeleteUnchecked")}</p> : null}
+            {!usageQuery.isFetching && usedSelection.length > 0 ? (
+              <>
+                <p className="font-medium text-amber-800">{t("assets.batchDeleteUsed", { count: usedSelection.length })}</p>
+                <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-4" tabIndex={0} aria-label={t("assets.batchDeleteUsed", { count: usedSelection.length })}>
+                  {usedSelection.map((resource) => (
+                    <li key={resource.id} className="break-all">{resource.filename || resource.id} · {usageLabel(resource.id)}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {!usageQuery.isFetching && olderSelection.length > 0 ? <p>{t("assets.batchDeleteOlder", { count: olderSelection.length })}</p> : null}
+            {!usageQuery.isFetching && !usageMissing && !usedSelection.length && !olderSelection.length ? <p>{t("assets.batchDeleteUnused")}</p> : null}
+          </div>
+        </AppConfirmDialog>
       ) : null}
     </div>
   );

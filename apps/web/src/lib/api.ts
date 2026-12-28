@@ -1,8 +1,12 @@
 import {
   ApiRequestError,
   createRTNoteClient,
+  MAX_SINGLE_REQUEST_UPLOAD_BYTES,
   type RTNoteClientRequestContext,
+  type ResourceUploadProgressOptions,
 } from "@rtnote/client";
+export { MAX_SINGLE_REQUEST_UPLOAD_BYTES };
+export type { ResourceUploadProgressOptions };
 import type { AuthSession } from "@rtnote/shared";
 import { normalizeInstanceUrl } from "@rtnote/shared/public-demo";
 import { createClientUuid } from "./client-id";

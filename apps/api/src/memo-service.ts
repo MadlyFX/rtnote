@@ -29,6 +29,7 @@ import { AppError } from "./app-error";
 import { clampNumber, createId, isoNow, parseJsonArray } from "./entity-utils";
 import { notebookExists, workspaceInboxId } from "./notebook-service";
 import { sha256 } from "./hash-utils";
+import { discardMemoResourceUploads, discardTrashedMemoResourceUploads } from "./resource-upload-service";
 import { getRequiredString } from "./mcp-json-rpc";
 import {
   escapeLike,
@@ -551,6 +552,7 @@ export const deleteMemosRecord = async (
     if (resourceRows.results.length > 0) {
       await deleteStoredObjects(env, resourceRows.results);
     }
+    await discardMemoResourceUploads(env, workspaceId, uniqueMemoIds);
 
     statements.push(
       db.prepare(`DELETE FROM resources WHERE memo_id IN (${placeholders})`).bind(...uniqueMemoIds),
@@ -771,6 +773,7 @@ export const emptyTrashMemosRecord = async (
   if (resourceRows.results.length > 0) {
     await deleteStoredObjects(env, resourceRows.results);
   }
+  await discardTrashedMemoResourceUploads(env, workspaceId);
 
   await db.batch([
     db.prepare(`UPDATE resources SET original_memo_id = NULL WHERE original_memo_id IN (SELECT id FROM memos WHERE workspace_id = ? AND is_deleted = 1)`).bind(workspaceId),

@@ -865,7 +865,10 @@ export const fr = {
       discardingConflicts: "Application des versions cloud...",
       retry: "{{count}} éléments de synchronisation requièrent votre attention",
       pending: "{{count}} en attente",
-      synced: "Synchronisé"
+      synced: "Synchronisé",
+      uploadingProgress: "Téléversement {{uploaded}} / {{total}} ({{percent}}%)",
+      confirmingUpload: "Confirmation du téléversement…",
+      uploadConfirmed: "Téléversement confirmé : {{filename}}"
     },
     syncDetails: {
       title: "Détails de la synchronisation",
@@ -892,6 +895,9 @@ export const fr = {
       reportContentPrompt: "Décrivez ce qui s'est passé, le comportement attendu et les étapes permettant de reproduire le problème de synchronisation.",
       reportDiagnosticsHeading: "Diagnostics de synchronisation capturés automatiquement",
       reportDiagnosticsNotice: "RTNote a généré et caviardé ces diagnostics localement. Vérifiez-les avant l'envoi.",
+      stagedTitle: "Pièces jointes en attente de téléversement",
+      stagedProgress: "Téléversé {{uploaded}} / {{total}} ({{percent}}%), reprendra à la prochaine synchronisation",
+      stagedPending: "En attente de téléversement ({{total}})",
       operations: {
         memo_create: "Créer une note",
         memo_update: "Mettre à jour la note",
@@ -1084,6 +1090,9 @@ export const fr = {
     },
     showDescendantNotesTitle: "Afficher les notes des sous-carnets",
     showDescendantNotesAria: "Afficher les notes des sous-carnets dans les carnets parents",
+    tapBodyToEditTitle: "Toucher le texte pour modifier",
+    tapBodyToEditDescription: "Lorsque cette option est activée, toucher le texte ou l'espace du corps en mode lecture ouvre l'édition à cet endroit. Sinon, touchez deux fois ou utilisez le bouton modifier.",
+    tapBodyToEditAria: "Toucher le corps de la note en mode lecture pour passer en édition",
     loginItem: {
       title: "Lancer au démarrage",
       aria: "Lancer RTNote au démarrage",
@@ -2127,7 +2136,28 @@ export const fr = {
     openInNewWindow: "Ouvrir dans une nouvelle fenêtre",
     deleteTitle: "Supprimer la pièce jointe",
     deleteDescription: "La pièce jointe sera définitivement supprimée du stockage. Les liens associés dans la note ne s'ouvriront plus. Cette action est irréversible.",
-    deleteAria: "Supprimer la pièce jointe {{filename}}"
+    deleteAria: "Supprimer la pièce jointe {{filename}}",
+    select: "Sélectionner",
+    exitSelection: "Terminer",
+    selectAll: "Tout sélectionner",
+    deselectAll: "Tout désélectionner",
+    selectedCount: "{{count}} sélectionné(s)",
+    deleteSelected: "Supprimer la sélection ({{count}})",
+    selectAria: "Sélectionner la pièce jointe {{filename}}",
+    batchDeleteTitle: "Supprimer {{count}} pièces jointes",
+    batchDeleteDescription: "Les {{count}} pièces jointes sélectionnées seront définitivement supprimées du stockage. Les liens associés dans les notes ne s'ouvriront plus. Cette action est irréversible.",
+    batchDeletePartial: "{{deleted}} pièces jointes supprimées, mais {{failed}} ont échoué. Les éléments en échec restent sélectionnés pour réessayer.",
+    batchDeleteFailed: "Impossible de supprimer {{failed}} pièces jointes sélectionnées. Veuillez réessayer.",
+    batchDeleteDone: "Pièces jointes supprimées : {{count}}.",
+    usageChecking: "Recherche des notes qui utilisent les pièces jointes…",
+    usageUnknown: "Utilisation inconnue",
+    usageInNotes: "Utilisée dans des notes : {{count}}",
+    usageOlderVersions: "Seulement dans d’anciennes versions de sa note",
+    usageNone: "Utilisée dans aucune note",
+    batchDeleteUnchecked: "Impossible de vérifier si des notes utilisent encore ces pièces jointes. Les images et les liens de vos notes pourraient ne plus fonctionner.",
+    batchDeleteUsed: "Encore utilisées dans des notes : {{count}}. Leurs images et leurs liens ne fonctionneront plus.",
+    batchDeleteOlder: "Utilisées seulement dans d’anciennes versions de notes : {{count}}. Si vous restaurez une telle version, l’image ou le lien ne fonctionnera pas.",
+    batchDeleteUnused: "Aucune de ces pièces jointes n’est utilisée dans une note. Les anciennes versions des autres notes ne sont pas vérifiées."
   },
   tagsDialog: {
     title: "Étiquettes",
@@ -2385,7 +2415,10 @@ export const fr = {
       imageCompressing: "Compression de l'image",
       imagePreparing: "Traitement de l'image",
       waitingToUpload: "En attente de téléversement",
-      fileUploading: "Téléversement du fichier en cours"
+      fileUploading: "Téléversement du fichier en cours",
+      uploadingProgress: "Téléversement {{percent}}% ({{uploaded}} / {{total}})",
+      confirmingUpload: "Confirmation sur le serveur…",
+      uploadConfirmed: "Téléversement confirmé"
     },
     notebookFallback: "Carnet",
     saveAndBack: "Enregistrer et revenir à la liste",

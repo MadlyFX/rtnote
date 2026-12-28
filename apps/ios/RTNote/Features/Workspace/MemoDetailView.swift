@@ -40,6 +40,10 @@ struct MemoDetailView: View {
     @State private var searchMatchIndex = 0
     @State private var showDeleteConfirm = false
     @State private var showMoreMenu = false
+    @State private var showOutline = false
+    @State private var outlineItems: [TipTapOutlineItem] = []
+    @State private var activeOutlinePos: Int? = nil
+    @State private var collapsedOutlinePositions: Set<Int> = []
     @State private var showNoteIdCopied = false
     @State private var showNotebookPicker = false
     @State private var resourceTarget: ResourceTarget?
@@ -443,9 +447,25 @@ struct MemoDetailView: View {
         .onChange(of: env.isSyncing) { _, _ in
             refreshSyncStatus()
         }
+        .sheet(isPresented: $showOutline) {
+            MemoOutlineSheet(
+                items: outlineItems,
+                activePos: activeOutlinePos,
+                collapsedPositions: $collapsedOutlinePositions,
+                onSelectHeading: { pos in
+                    activeOutlinePos = pos
+                    SharedTipTapRuntime.viewer.scrollToHeading(pos: pos)
+                }
+            )
+            .environment(env)
+        }
         .onChange(of: memoId) { _, _ in
             bodyReady = false
             titleCollapsed = false
+            showOutline = false
+            outlineItems = []
+            activeOutlinePos = nil
+            collapsedOutlinePositions = []
             SharedTipTapRuntime.viewer.resetReaderScroll()
             searchQuery = ""
             searchMatchCount = 0
@@ -515,6 +535,15 @@ struct MemoDetailView: View {
                         id: DetailMemoChrome.history
                     ) {
                         showRevisions = true
+                    }
+                    if !outlineItems.isEmpty {
+                        headerIconButton(
+                            systemImage: "list.bullet.indent",
+                            label: env.preferences.t("Outline", zh: "文档大纲", ja: "アウトライン", pl: "Spis treści"),
+                            id: DetailMemoChrome.outline
+                        ) {
+                            showOutline = true
+                        }
                     }
                     headerIconButton(
                         systemImage: "magnifyingglass",
@@ -846,6 +875,7 @@ struct MemoDetailView: View {
                     locale: env.preferences.apiLocale,
                     theme: colorScheme == .dark ? "dark" : "light",
                     placeholder: env.preferences.t("Start writing…", zh: "开始输入…", pl: "Zacznij pisać…"),
+                    tapToEdit: canTapBodyToEdit(memo),
                     onChange: nil,
                     onResourcePress: { target in
                         resourceTarget = target
@@ -853,13 +883,25 @@ struct MemoDetailView: View {
                     onImagePreview: { source, alt in
                         imagePreview = (source, alt)
                     },
-                    onDoubleTap: blocksRichTextEdit(memo) ? nil : {
-                        onEdit(memo.id, .body)
+                    onDoubleTap: memo.isDeleted || blocksRichTextEdit(memo) ? nil : { target in
+                        onEdit(memo.id, target.map { MemoEditInitialFocus.bodyAt($0) } ?? .body)
+                    },
+                    onTapToEdit: !canTapBodyToEdit(memo) ? nil : { target in
+                        onEdit(memo.id, target.map { MemoEditInitialFocus.bodyAt($0) } ?? .body)
                     },
                     onPickImage: nil,
                     onSearchResult: { count, index in
                         searchMatchCount = count
                         searchMatchIndex = index
+                    },
+                    onOutlineChange: { items, activePos in
+                        outlineItems = items
+                        activeOutlinePos = activePos
+                        let valid = Set(items.map(\.pos))
+                        let filtered = collapsedOutlinePositions.intersection(valid)
+                        if filtered.count != collapsedOutlinePositions.count {
+                            collapsedOutlinePositions = filtered
+                        }
                     },
                     onReaderScroll: { collapsed in
                         titleCollapsed = collapsed
@@ -1020,6 +1062,11 @@ struct MemoDetailView: View {
 
     private func isInfographic(_ memo: MemoDetail) -> Bool {
         memo.contentMarkdown.contains("<!-- rtnote-infographic-v1:")
+    }
+
+    /// Single tap to edit is opt-in and never applies to notes that are put away.
+    private func canTapBodyToEdit(_ memo: MemoDetail) -> Bool {
+        env.preferences.tapBodyToEdit && !memo.isDeleted && !memo.isArchived && !blocksRichTextEdit(memo)
     }
 
     private func blocksRichTextEdit(_ memo: MemoDetail) -> Bool {

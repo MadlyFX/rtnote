@@ -31,7 +31,22 @@ import {
   type TiptapDoc,
   type DiagramDocument,
 } from "@rtnote/shared";
-import { clearMobileEditorUndoHistory, type MobileEditorLocale } from "@rtnote/shared/mobile-editor";
+import {
+  clearMobileEditorUndoHistory,
+  executeMobileBlockAction,
+  getMobileEditorToolbarActionLabel,
+  type MobileEditorLocale,
+  type MobileEditorToolbarActionId,
+} from "@rtnote/shared/mobile-editor";
+import { createMobileEditorBaseline } from "@rtnote/shared/mobile-editor-baseline";
+import { createMobileSlashMenu } from "@rtnote/shared/mobile-slash-menu";
+import { createToolbarButtonIcon } from "./toolbar-icons";
+import {
+  attachViewerBodyEditGestures,
+  parseMobileBodyFocusTarget,
+  resolveEditorFocusPosition,
+  type MobileBodyFocusTarget,
+} from "@rtnote/shared/mobile-tap-to-edit";
 import { ATTACHMENT_TEXT_PREFIX, LEGACY_ATTACHMENT_PREFIXES } from "@rtnote/shared/rtnote-legacy-values";
 import {
   type NoteImageTheme,
@@ -76,17 +91,25 @@ document.head.append(voiceMemoStyle);
 
 Graph.registerConnector(MIND_MAP_CONNECTOR_NAME, mindMapConnector, true);
 
+type OutlineItem = {
+  level: number;
+  pos: number;
+  text: string;
+};
+
 type BridgeMessage =
   | { type: "ready"; startupMs: number }
   | { type: "change"; contentMarkdown: string; contentJson: string }
   | { type: "loadResource"; requestId: string; source: string }
   | { type: "resourcePress"; targetJson: string }
   | { type: "imagePreview"; source: string; alt: string }
-  | { type: "doubleTap" }
+  | ({ type: "doubleTap" } & MobileBodyFocusTarget)
+  | ({ type: "tapEdit" } & MobileBodyFocusTarget)
   | { type: "pickImage" }
   | { type: "recordVoiceMemo" }
   | { type: "loadAudio"; requestId: string; source: string }
   | { type: "searchResult"; count: number; index: number }
+  | { type: "outline"; items: OutlineItem[]; activePos: number | null }
   | { type: "readerScroll"; collapsed: boolean }
   | { type: "imageExportFontStatus"; requestId: string; status: "loading" | "fallback" | "ready" }
   | { type: "imageExportFontsReady"; requestId: string }
@@ -185,6 +208,8 @@ type ConfigureOptions = {
   locale?: string;
   theme?: "light" | "dark";
   placeholder?: string;
+  tapToEdit?: boolean;
+  autoFocusEnd?: boolean;
 };
 
 const startedAt = performance.now();
@@ -213,6 +238,7 @@ type ImageExportRequest = {
 };
 let mode: "viewer" | "editor" = "viewer";
 let locale: MobileEditorLocale = "en-US";
+let tapToEdit = false;
 // Declared before the editor exists: its toolbar refresh reads the panel state.
 let formatPanel: MobileFormatPanel | null = null;
 let formatPanelLocale: MobileEditorLocale | null = null;
@@ -838,13 +864,130 @@ function buildExtensions(placeholder: string) {
 const editorEl = document.getElementById("editor")!;
 const toolbarEl = document.getElementById("toolbar")!;
 let readerCollapsed = false;
+let outlineItems: OutlineItem[] = [];
+let outlineActivePos: number | null = null;
+let outlineScrollPausedUntil = 0;
+let outlineScrollFrame: number | null = null;
+
+function sameOutlineItems(left: OutlineItem[], right: OutlineItem[]): boolean {
+  return left.length === right.length && left.every((item, index) => {
+    const other = right[index];
+    return other?.level === item.level && other.pos === item.pos && other.text === item.text;
+  });
+}
+
+function collectOutlineItems(): OutlineItem[] {
+  if (mode !== "viewer" || viewerDiagram) return [];
+  const next: OutlineItem[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "heading") return;
+    const text = node.textContent.trim();
+    if (!text) return;
+    next.push({ level: Number(node.attrs.level) || 1, pos, text });
+  });
+  return next;
+}
+
+function resolveHeadingDomElement(pos: number): HTMLElement | null {
+  const domNode = editor.view.nodeDOM(pos);
+  if (domNode instanceof HTMLElement) return domNode;
+  try {
+    const domAtPos = editor.view.domAtPos(pos);
+    if (domAtPos.node instanceof HTMLElement) return domAtPos.node;
+    if (domAtPos.node.parentElement instanceof HTMLElement) return domAtPos.node.parentElement;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function computeActiveOutlinePos(items: OutlineItem[]): number | null {
+  if (items.length === 0) return null;
+  const threshold = editorEl.getBoundingClientRect().top + 96;
+  let low = 0;
+  let high = items.length - 1;
+  let active: OutlineItem | null = null;
+
+  const getTop = (item: OutlineItem): number | null => {
+    const element = resolveHeadingDomElement(item.pos);
+    if (!element || element.getClientRects().length === 0) return null;
+    return element.getBoundingClientRect().top;
+  };
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    let probe = mid;
+    let top = getTop(items[probe]!);
+    if (top === null) {
+      let left = mid - 1;
+      let right = mid + 1;
+      while (left >= low || right <= high) {
+        if (right <= high) {
+          const rightTop = getTop(items[right]!);
+          if (rightTop !== null) {
+            probe = right;
+            top = rightTop;
+            break;
+          }
+          right += 1;
+        }
+        if (left >= low) {
+          const leftTop = getTop(items[left]!);
+          if (leftTop !== null) {
+            probe = left;
+            top = leftTop;
+            break;
+          }
+          left -= 1;
+        }
+      }
+      if (top === null) break;
+    }
+
+    if (top <= threshold) {
+      active = items[probe]!;
+      low = probe + 1;
+    } else {
+      high = probe - 1;
+    }
+  }
+
+  return active?.pos ?? items[0]?.pos ?? null;
+}
+
+function syncOutline(forceEmit = false) {
+  const nextItems = collectOutlineItems();
+  const itemsChanged = !sameOutlineItems(outlineItems, nextItems);
+  if (itemsChanged) {
+    outlineItems = nextItems;
+  }
+  const nextActivePos = Date.now() < outlineScrollPausedUntil && !itemsChanged
+    ? outlineActivePos
+    : computeActiveOutlinePos(nextItems);
+  const activeChanged = outlineActivePos !== nextActivePos;
+  if (itemsChanged || activeChanged || forceEmit) {
+    outlineActivePos = nextActivePos;
+    post({ type: "outline", items: nextItems, activePos: nextActivePos });
+  }
+}
 
 editorEl.addEventListener("scroll", () => {
   if (mode !== "viewer") return;
   const collapsed = editorEl.scrollTop > (readerCollapsed ? 4 : 24);
-  if (collapsed === readerCollapsed) return;
-  readerCollapsed = collapsed;
-  post({ type: "readerScroll", collapsed });
+  if (collapsed !== readerCollapsed) {
+    readerCollapsed = collapsed;
+    post({ type: "readerScroll", collapsed });
+  }
+  if (outlineItems.length === 0 || outlineScrollFrame !== null) return;
+  outlineScrollFrame = requestAnimationFrame(() => {
+    outlineScrollFrame = null;
+    if (mode !== "viewer" || Date.now() < outlineScrollPausedUntil) return;
+    const nextActivePos = computeActiveOutlinePos(outlineItems);
+    if (nextActivePos !== outlineActivePos) {
+      outlineActivePos = nextActivePos;
+      post({ type: "outline", items: outlineItems, activePos: nextActivePos });
+    }
+  });
 }, { passive: true });
 
 function resetReaderScroll() {
@@ -852,6 +995,40 @@ function resetReaderScroll() {
   editorEl.scrollTop = 0;
   readerCollapsed = false;
   post({ type: "readerScroll", collapsed: false });
+  syncOutline(true);
+}
+
+function scrollPositionIntoView(position: number, preferredViewportOffsetY?: number) {
+  try {
+    const containerRect = editorEl.getBoundingClientRect();
+    const positionRect = editor.view.coordsAtPos(position);
+    const visualViewport = window.visualViewport;
+    const visibleTop = Math.max(containerRect.top, visualViewport?.offsetTop ?? containerRect.top);
+    const visibleBottom = Math.min(
+      containerRect.bottom,
+      visualViewport ? visualViewport.offsetTop + visualViewport.height : containerRect.bottom,
+    );
+    const padding = 24;
+    if (typeof preferredViewportOffsetY === "number" && Number.isFinite(preferredViewportOffsetY)) {
+      const visibleHeight = Math.max(1, visibleBottom - visibleTop);
+      const desiredOffset = Math.min(
+        Math.max(preferredViewportOffsetY, padding),
+        Math.max(padding, visibleHeight - 40),
+      );
+      const targetTop = editorEl.scrollTop + (positionRect.top - visibleTop) - desiredOffset;
+      editorEl.scrollTo({ behavior: "auto", top: Math.max(0, targetTop) });
+      return;
+    }
+    const isAbove = positionRect.top < visibleTop + padding;
+    const isBelow = positionRect.bottom > visibleBottom - padding;
+    if (!isAbove && !isBelow) return;
+    const targetTop = editorEl.scrollTop + (isAbove
+      ? positionRect.top - visibleTop - padding
+      : positionRect.bottom - visibleBottom + padding);
+    editorEl.scrollTo({ behavior: "auto", top: Math.max(0, targetTop) });
+  } catch {
+    /* ignore transient DOM layout gaps */
+  }
 }
 
 const editor = new Editor({
@@ -885,15 +1062,15 @@ const editor = new Editor({
   },
 });
 
-// Evernote-style viewer shortcut: a deliberate double tap on ordinary note
-// content enters edit mode. Resource controls keep their existing gestures.
-editorEl.addEventListener("dblclick", (event) => {
-  if (mode !== "viewer") return;
-  const target = event.target as HTMLElement | null;
-  if (!target || target.closest("a, button, img, input, textarea, select, .rtnote-image-node")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  post({ type: "doubleTap" });
+// A double tap on ordinary note content opens the editor at that spot, or a
+// single tap when "Tap body to edit" is on. Controls keep their own gestures.
+attachViewerBodyEditGestures({
+  editor,
+  container: editorEl,
+  canTap: () => mode === "viewer" && tapToEdit && !viewerDiagram,
+  canDoubleTap: () => mode === "viewer" && !viewerDiagram,
+  onTap: (target) => post({ type: "tapEdit", ...target }),
+  onDoubleTap: (target) => post({ type: "doubleTap", ...target }),
 });
 
 /**
@@ -1021,8 +1198,14 @@ const serializeEditorMarkdown = (ed: Editor) => {
   return docToMarkdown(restoreNativeEditorContent(ed.getJSON() as TiptapDoc));
 };
 
+// Opening a note is not an edit: see createMobileEditorBaseline.
+const contentBaseline = createMobileEditorBaseline((ed) =>
+  JSON.stringify(restoreNativeEditorContent(ed.getJSON() as TiptapDoc)));
+
 function emitChange(ed: Editor) {
   try {
+    if (contentBaseline.isUntouched(ed)) return;
+    contentBaseline.release();
     const contentJson = JSON.stringify(restoreNativeEditorContent(ed.getJSON() as TiptapDoc));
     const contentMarkdown = serializeEditorMarkdown(ed);
     post({ type: "change", contentMarkdown, contentJson });
@@ -1064,7 +1247,16 @@ function getEditorSearchMatches(ed: Editor, query: string): EditorSearchMatch[] 
   return matches;
 }
 
-const activeListItemType = () => editor.isActive("taskItem") ? "taskItem" : "listItem";
+// Shared with Android. Commands run through TipTap, so onUpdate reports them.
+const slashMenu = createMobileSlashMenu({
+  editor,
+  container: document.getElementById("shell") ?? document.body,
+  getLocale: () => locale,
+  isDark: () => document.documentElement.dataset.theme === "dark",
+  canOpen: () => mode === "editor",
+  onPickImage: () => post({ type: "pickImage" }),
+  onRecordVoiceMemo: () => post({ type: "recordVoiceMemo" }),
+});
 
 // The Format sheet (font, size, alignment, captions, table cells) is shared
 // with Android. It is rebuilt when the locale changes.
@@ -1087,59 +1279,43 @@ function setToolbarVisible(visible: boolean) {
   toolbarEl.classList.toggle("editor-mode", visible);
   toolbarEl.innerHTML = "";
   if (!visible) {
+    slashMenu.close();
     formatPanel?.close();
     return;
   }
-  const actions: Array<{ id: string; label: string; run: () => void }> = [
-    { id: "undo", label: "↩", run: () => editor.chain().focus().undo().run() },
-    { id: "redo", label: "↪", run: () => editor.chain().focus().redo().run() },
+  // "id" names the button in the page; "action" is the shared toolbar action.
+  const actions: Array<{ id: string; action: MobileEditorToolbarActionId; run: () => void }> = [
+    { id: "undo", action: "undo", run: () => editor.chain().focus().undo().run() },
+    { id: "redo", action: "redo", run: () => editor.chain().focus().redo().run() },
+    { id: "image", action: "image", run: () => post({ type: "pickImage" }) },
+    { id: "voiceMemo", action: "voiceMemo", run: () => post({ type: "recordVoiceMemo" }) },
+    { id: "bold", action: "bold", run: () => executeMobileBlockAction(editor, "bold") },
+    { id: "heading1", action: "heading1", run: () => executeMobileBlockAction(editor, "heading1") },
+    { id: "heading2", action: "heading2", run: () => executeMobileBlockAction(editor, "heading2") },
+    { id: "heading3", action: "heading3", run: () => executeMobileBlockAction(editor, "heading3") },
+    { id: "bullet", action: "bulletList", run: () => executeMobileBlockAction(editor, "bulletList") },
+    { id: "orderedList", action: "orderedList", run: () => executeMobileBlockAction(editor, "orderedList") },
+    { id: "task", action: "taskList", run: () => executeMobileBlockAction(editor, "taskList") },
+    { id: "indent", action: "increaseListIndent", run: () => executeMobileBlockAction(editor, "increaseListIndent") },
+    { id: "outdent", action: "decreaseListIndent", run: () => executeMobileBlockAction(editor, "decreaseListIndent") },
+    { id: "quote", action: "blockquote", run: () => executeMobileBlockAction(editor, "blockquote") },
+    { id: "codeBlock", action: "codeBlock", run: () => executeMobileBlockAction(editor, "codeBlock") },
+    { id: "table", action: "table", run: () => executeMobileBlockAction(editor, "table") },
+    { id: "details", action: "details", run: () => executeMobileBlockAction(editor, "details") },
+    { id: "hr", action: "horizontalRule", run: () => executeMobileBlockAction(editor, "horizontalRule") },
     {
-      id: "image",
-      label: "▧+",
-      run: () => post({ type: "pickImage" }),
+      id: "format",
+      action: "format",
+      run: () => {
+        slashMenu.close();
+        toggleFormatPanel();
+      },
     },
-    {
-      id: "voiceMemo",
-      label: "🎙",
-      run: () => post({ type: "recordVoiceMemo" }),
-    },
-    { id: "bold", label: "B", run: () => editor.chain().focus().toggleBold().run() },
-    {
-      id: "bullet",
-      label: "•",
-      run: () => editor.chain().focus().toggleBulletList().run(),
-    },
-    {
-      id: "task",
-      label: "☑",
-      run: () => editor.chain().focus().toggleTaskList().run(),
-    },
-    {
-      id: "indent",
-      label: "⇥",
-      run: () => editor.chain().focus().sinkListItem(activeListItemType()).run(),
-    },
-    {
-      id: "outdent",
-      label: "⇤",
-      run: () => editor.chain().focus().liftListItem(activeListItemType()).run(),
-    },
-    {
-      id: "quote",
-      label: "❝",
-      run: () => editor.chain().focus().toggleBlockquote().run(),
-    },
-    {
-      id: "hr",
-      label: "—",
-      run: () => editor.chain().focus().setHorizontalRule().run(),
-    },
-    { id: "format", label: "Aa", run: toggleFormatPanel },
   ];
   for (const action of actions) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.textContent = action.label;
+    btn.appendChild(createToolbarButtonIcon(action.action));
     btn.dataset.action = action.id;
     const labels: Record<string, Partial<Record<MobileEditorLocale, string>>> = {
       undo: { "zh-CN": "撤销", "en-US": "Undo", ja: "元に戻す", pl: "Cofnij", ru: "Отменить" },
@@ -1155,7 +1331,8 @@ function setToolbarVisible(visible: boolean) {
       hr: { "zh-CN": "分隔线", "en-US": "Horizontal rule", ja: "区切り線", pl: "Linia pozioma", ru: "Горизонтальная линия" },
       format: { "zh-CN": "格式", "zh-TW": "格式", "en-US": "Format", ja: "書式", pl: "Formatowanie", ru: "Формат", es: "Formato", de: "Format", fr: "Mise en forme" },
     };
-    btn.setAttribute("aria-label", labels[action.id]?.[locale] ?? labels[action.id]?.["en-US"] ?? action.id);
+    btn.setAttribute("aria-label", labels[action.id]?.[locale] ?? labels[action.id]?.["en-US"]
+      ?? getMobileEditorToolbarActionLabel(action.action, locale));
     btn.addEventListener("click", () => {
       action.run();
       if (action.id !== "image" && action.id !== "voiceMemo" && action.id !== "format") emitChange(editor);
@@ -1170,9 +1347,16 @@ function refreshToolbarState() {
   const active: Record<string, boolean> = {
     format: formatPanel?.isOpen() ?? false,
     bold: editor.isActive("bold"),
+    heading1: editor.isActive("heading", { level: 1 }),
+    heading2: editor.isActive("heading", { level: 2 }),
+    heading3: editor.isActive("heading", { level: 3 }),
     bullet: editor.isActive("bulletList"),
+    orderedList: editor.isActive("orderedList"),
     task: editor.isActive("taskList"),
     quote: editor.isActive("blockquote"),
+    codeBlock: editor.isActive("codeBlock"),
+    table: editor.isActive("table"),
+    details: editor.isActive("details"),
   };
   const historyEnabled = (command: "undo" | "redo") => {
     try {
@@ -1184,6 +1368,7 @@ function refreshToolbarState() {
   const enabled: Record<string, boolean> = {
     undo: historyEnabled("undo"),
     redo: historyEnabled("redo"),
+    table: !active.table,
   };
   toolbarEl.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((button) => {
     const actionId = button.dataset.action ?? "";
@@ -1374,6 +1559,8 @@ export type RTNoteEditorAPI = {
   getMarkdown: () => string;
   getDocument: () => string;
   focusEnd: () => void;
+  focusAtTarget: (target: string | MobileBodyFocusTarget) => void;
+  ensureCaretVisible: () => void;
   flush: () => void;
   exec: (actionId: string) => void;
   beginImageUpload: (uploadId: string, previewDataUrl: string) => void;
@@ -1387,6 +1574,7 @@ export type RTNoteEditorAPI = {
   /** JSON array of client ids of voice memos whose recording is not uploaded yet. */
   listPendingVoiceMemos: () => string;
   search: (query: string, requestedIndex: number) => void;
+  scrollToHeading: (pos: number) => void;
   exportImage: (request: ImageExportRequest) => void;
 };
 
@@ -1399,6 +1587,7 @@ const api: RTNoteEditorAPI = {
     const nextMode = opts.mode === "editor" ? "editor" : "viewer";
     const modeChanged = nextMode !== mode;
     mode = nextMode;
+    tapToEdit = mode === "viewer" && Boolean(opts.tapToEdit);
     locale = opts.locale === "zh-CN" || opts.locale === "ja" || opts.locale === "pl" ? opts.locale : "en-US";
     // Configuring a reused WebView is not a document edit. TipTap otherwise emits
     // an update for its old (often empty) body before native pushes the share seed.
@@ -1419,9 +1608,9 @@ const api: RTNoteEditorAPI = {
         element.dataset.placeholder = currentPlaceholder;
       });
     }
-    // Match Evernote-style edit entry: focus the surface when entering editor mode.
-    // Combined with setContent's default end selection, caret lands at document end.
-    if (mode === "editor" && modeChanged) {
+    // Match Evernote-style edit entry: focus the surface when entering editor mode
+    // unless the native runtime owns initial cursor positioning.
+    if (mode === "editor" && modeChanged && opts.autoFocusEnd !== false) {
       requestAnimationFrame(() => {
         try {
           editor.commands.focus("end");
@@ -1431,6 +1620,7 @@ const api: RTNoteEditorAPI = {
       });
     }
     void afterContentSet(opts.theme || "light");
+    syncOutline(true);
   },
 
   setMarkdown(md) {
@@ -1463,10 +1653,12 @@ const api: RTNoteEditorAPI = {
     // Keep editability. Do NOT focus("end") here — native re-pushes content on SwiftUI
     // updates while typing; focusing would yank the caret to the document bottom mid-edit.
     editor.setEditable(mode === "editor");
+    contentBaseline.capture(editor);
     clearMobileEditorUndoHistory(editor);
     refreshToolbarState();
     suppressChange = false;
     void afterContentSet((document.documentElement.dataset.theme as "light" | "dark") || "light");
+    syncOutline(true);
   },
 
   setDocumentFromJSON(json) {
@@ -1483,10 +1675,12 @@ const api: RTNoteEditorAPI = {
       editor.commands.setContent({ type: "doc", content: [{ type: "paragraph" }] });
     }
     editor.setEditable(mode === "editor");
+    contentBaseline.capture(editor);
     clearMobileEditorUndoHistory(editor);
     refreshToolbarState();
     suppressChange = false;
     void afterContentSet((document.documentElement.dataset.theme as "light" | "dark") || "light");
+    syncOutline(true);
   },
 
   resolveResource(requestId, dataUrl) {
@@ -1518,6 +1712,44 @@ const api: RTNoteEditorAPI = {
       if (dom && typeof dom.focus === "function") {
         dom.focus({ preventScroll: true });
       }
+    } catch {
+      /* ignore */
+    }
+  },
+
+  focusAtTarget(value) {
+    const target = parseMobileBodyFocusTarget(value);
+    if (!target) {
+      api.focusEnd();
+      return;
+    }
+
+    try {
+      const pos = resolveEditorFocusPosition(editor, target);
+      editor.commands.focus(pos, { scrollIntoView: false });
+    } catch {
+      /* ignore */
+    }
+    try {
+      const dom = editor.view?.dom as HTMLElement | undefined;
+      if (dom && typeof dom.focus === "function") {
+        dom.focus({ preventScroll: true });
+      }
+    } catch {
+      /* ignore */
+    }
+    requestAnimationFrame(() => {
+      scrollPositionIntoView(editor.state.selection.head, target.viewportOffsetY);
+    });
+  },
+
+  ensureCaretVisible() {
+    try {
+      const dom = editor.view?.dom as HTMLElement | undefined;
+      if (dom && document.activeElement !== dom && typeof dom.focus === "function") {
+        dom.focus({ preventScroll: true });
+      }
+      scrollPositionIntoView(editor.state.selection.head);
     } catch {
       /* ignore */
     }
@@ -1608,6 +1840,28 @@ const api: RTNoteEditorAPI = {
       }
     }
     post({ type: "searchResult", count: matches.length, index });
+  },
+
+  scrollToHeading(pos) {
+    if (!Number.isFinite(pos) || pos < 0) return;
+    const headingEl = resolveHeadingDomElement(pos);
+    if (!headingEl) return;
+    for (let parent = headingEl.parentElement; parent; parent = parent.parentElement) {
+      if (parent.matches('[data-type="details"]:not(.is-open)')) {
+        parent.querySelector<HTMLButtonElement>(":scope > button")?.click();
+      }
+    }
+    outlineScrollPausedUntil = Date.now() + 800;
+    outlineActivePos = pos;
+    post({ type: "outline", items: outlineItems, activePos: pos });
+    requestAnimationFrame(() => {
+      const targetEl = headingEl.isConnected ? headingEl : resolveHeadingDomElement(pos);
+      if (!targetEl) return;
+      const containerRect = editorEl.getBoundingClientRect();
+      const headingRect = targetEl.getBoundingClientRect();
+      const targetTop = Math.max(0, editorEl.scrollTop + headingRect.top - containerRect.top - 16);
+      editorEl.scrollTo({ top: targetTop, behavior: "smooth" });
+    });
   },
 };
 
