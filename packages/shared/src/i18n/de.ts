@@ -1090,6 +1090,9 @@ export const de = {
     },
     "showDescendantNotesTitle": "Notizen aus Unter-Notizbüchern anzeigen",
     "showDescendantNotesAria": "Notizen aus Unter-Notizbüchern in übergeordneten Notizbüchern anzeigen",
+    "tapBodyToEditTitle": "Zum Bearbeiten auf Text tippen",
+    "tapBodyToEditDescription": "Wenn aktiviert, wechselt ein Tippen auf Text oder Leerraum in der Leseansicht direkt an dieser Stelle in den Bearbeitungsmodus. Sonst doppelt tippen oder die Bearbeiten-Schaltfläche nutzen.",
+    "tapBodyToEditAria": "In der Leseansicht auf den Notiztext tippen, um direkt zu bearbeiten",
     "loginItem": {
       "title": "Beim Systemstart ausführen",
       "aria": "RTNote beim Systemstart ausführen",

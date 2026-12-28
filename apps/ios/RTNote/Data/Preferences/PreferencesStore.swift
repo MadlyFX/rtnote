@@ -170,6 +170,11 @@ final class PreferencesStore {
         didSet { defaults.set(showDescendantNotes, forKey: Keys.showDescendantNotes) }
     }
 
+    /// Tapping non-interactive body content in detail view enters edit mode at the tapped location.
+    var tapBodyToEdit: Bool {
+        didSet { defaults.set(tapBodyToEdit, forKey: Keys.tapBodyToEdit) }
+    }
+
     /// system | light | dark
     var theme: String {
         didSet { defaults.set(theme, forKey: Keys.theme) }
@@ -212,6 +217,7 @@ final class PreferencesStore {
         self.localeCode = defaults.string(forKey: Keys.locale) ?? "system"
         self.useCompression = defaults.object(forKey: Keys.compression) as? Bool ?? true
         self.showDescendantNotes = defaults.object(forKey: Keys.showDescendantNotes) as? Bool ?? true
+        self.tapBodyToEdit = defaults.object(forKey: Keys.tapBodyToEdit) as? Bool ?? false
         self.theme = defaults.string(forKey: Keys.theme) ?? "light"
         self.voiceMemoMaxMinutes = Self.normalizedVoiceMemoMaxMinutes(defaults.object(forKey: Keys.voiceMemoMaxMinutes) as? Int)
         let densityRaw = defaults.string(forKey: Keys.density) ?? ListDensity.preview.rawValue
@@ -271,6 +277,7 @@ final class PreferencesStore {
         static let locale = AppUILocale.preferenceKey
         static let compression = "rtnote.ios.imageCompression"
         static let showDescendantNotes = "rtnote.ios.showDescendantNotes"
+        static let tapBodyToEdit = "rtnote.ios.tapBodyToEdit"
         static let theme = "rtnote.ios.theme"
         static let density = "rtnote.ios.listDensity"
         static let voiceMemoMaxMinutes = "rtnote.ios.voiceMemoMaxMinutes"

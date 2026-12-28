@@ -98,3 +98,15 @@ export const Video = createIcon("video");
 export const X = createIcon("x");
 export const ZoomIn = createIcon("zoom-in");
 export const ZoomOut = createIcon("zoom-out");
+export const ChevronsDownUp = ({ color, ...props }: MaterialCommunityIconProps) => {
+  const { resolvedTheme } = useMobileTheme();
+  return <MaterialCommunityIcons name="unfold-less-horizontal" {...props} color={resolveMobileThemeColor(color as string | undefined, resolvedTheme)} />;
+};
+export const ChevronsUpDown = ({ color, ...props }: MaterialCommunityIconProps) => {
+  const { resolvedTheme } = useMobileTheme();
+  return <MaterialCommunityIcons name="unfold-more-horizontal" {...props} color={resolveMobileThemeColor(color as string | undefined, resolvedTheme)} />;
+};
+export const ListTree = ({ color, ...props }: MaterialCommunityIconProps) => {
+  const { resolvedTheme } = useMobileTheme();
+  return <MaterialCommunityIcons name="table-of-contents" {...props} color={resolveMobileThemeColor(color as string | undefined, resolvedTheme)} />;
+};

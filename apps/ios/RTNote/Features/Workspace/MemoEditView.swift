@@ -41,7 +41,13 @@ private final class EditorPresenceGate {
 
 enum MemoEditInitialFocus: Hashable {
     case body
+    case bodyAt(TipTapBodyFocusTarget)
     case title
+
+    var bodyFocusTarget: TipTapBodyFocusTarget? {
+        if case let .bodyAt(target) = self { return target }
+        return nil
+    }
 }
 
 /// Android CreateMemoModal / rich-edit shell parity (createMemo* tokens).
@@ -275,7 +281,7 @@ struct MemoEditView: View {
                     focusTitleOnce()
                 } else {
                     // One open-edit focus only (SharedTipTapRuntime also focuses once per document).
-                    SharedTipTapRuntime.editor.focusEnd()
+                    SharedTipTapRuntime.editor.focusBody()
                 }
             }
             await importInitialSharedImagesIfNeeded()
@@ -478,6 +484,8 @@ struct MemoEditView: View {
                         locale: env.preferences.apiLocale,
                         theme: colorScheme == .dark ? "dark" : "light",
                         placeholder: env.preferences.t("Start writing…", zh: "开始输入…", pl: "Zacznij pisać…"),
+                        shouldAutoFocusBody: initialFocus != .title,
+                        bodyFocusTarget: initialFocus.bodyFocusTarget,
                         onChange: { md, json in
                             guard contentHydrated, !suppressPersistence else { return }
                             // Accept the JSON and Markdown emitted by the same TipTap transaction.
