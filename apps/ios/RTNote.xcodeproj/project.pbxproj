@@ -59,6 +59,7 @@
 		6B2D55E0EA4D28EB7171A565 /* SystemImagePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A2092411EFC3765B97DF88 /* SystemImagePicker.swift */; };
 		6E1459D0AA2E0217C517F973 /* WebClipperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D7D3262D1E3E40E38361E84 /* WebClipperTests.swift */; };
 		7BDAD91E69B7B62D7D390CB5 /* MemoEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3674473015F8EB6863B69B0F /* MemoEditView.swift */; };
+		236B99EC00ACBBE028254B7F /* MemoOutlineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1885F304E531842D0CD13BB /* MemoOutlineSheet.swift */; };
 		8430B1EDE6CA87A0C922E484 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D94BB61519CA2A345D99C1 /* SettingsView.swift */; };
 		8785D0133655387F399C3C58 /* LocalMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2035E878FD92B74D889D6047 /* LocalMirrorTests.swift */; };
 		88A1141343A4E255A8050CB6 /* RevisionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 328A2DAC7E7DC89F4782B5FB /* RevisionsView.swift */; };
@@ -89,6 +90,7 @@
 		EA96E17E7B784BA456329AFC /* TagsManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501296D671EE3A384E13BE62 /* TagsManagementView.swift */; };
 		EAD067F29A94BB2BA633EC90 /* ConflictResolutionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776B0012B526A65B99921B4B /* ConflictResolutionView.swift */; };
 		F1C912D8726DCB215E709E30 /* MemoEditViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2080FD276D6ED7161B7DB973 /* MemoEditViewModelTests.swift */; };
+		736CF3DABEA0DD04DFA92204 /* MemoOutlineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61F395901EE4D496CD049CF3 /* MemoOutlineTests.swift */; };
 		F628BC37A0E29354D1BF706C /* VoiceMemoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E517AB269FD18243C0AE6F5B /* VoiceMemoTests.swift */; };
 		F51F6C5ED7C2B0E68DF5A55D /* LiveLocalAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57312B99FFBD9A2186A8C0D0 /* LiveLocalAPITests.swift */; };
 		FBB21A0292D846789C0F6E42 /* MemoEditViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C38DBB41BA706C678AB9BD /* MemoEditViewModel.swift */; };
@@ -153,6 +155,7 @@
 		1CD75D20D94A27E982103AB3 /* RTNote.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RTNote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2035E878FD92B74D889D6047 /* LocalMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMirrorTests.swift; sourceTree = "<group>"; };
 		2080FD276D6ED7161B7DB973 /* MemoEditViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoEditViewModelTests.swift; sourceTree = "<group>"; };
+		61F395901EE4D496CD049CF3 /* MemoOutlineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoOutlineTests.swift; sourceTree = "<group>"; };
 		E517AB269FD18243C0AE6F5B /* VoiceMemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMemoTests.swift; sourceTree = "<group>"; };
 		213837D2B2F025307A5EBB69 /* ChromeParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeParityTests.swift; sourceTree = "<group>"; };
 		6C41265B072B3977F81F595A /* RTNoteLegacyValuesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RTNoteLegacyValuesTests.swift; sourceTree = "<group>"; };
@@ -166,6 +169,7 @@
 		A1F3C7E25B9D4E0F8C6A2B17 /* PendingVoiceMemoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingVoiceMemoStore.swift; sourceTree = "<group>"; };
 		C3F5E9047DBF6021AE8C4D39 /* VoiceMemoRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMemoRecorderView.swift; sourceTree = "<group>"; };
 		3674473015F8EB6863B69B0F /* MemoEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoEditView.swift; sourceTree = "<group>"; };
+		D1885F304E531842D0CD13BB /* MemoOutlineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoOutlineSheet.swift; sourceTree = "<group>"; };
 		36831A94478123A1EE9BB538 /* TipTapWarmPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipTapWarmPool.swift; sourceTree = "<group>"; };
 		387980E9CCA7C1C52EAAB6A0 /* MemoDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoDetailView.swift; sourceTree = "<group>"; };
 		38B2C459C9903FC6EBA4E478 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -471,6 +475,7 @@
 				DBC0AD00435CCEFD7934201C /* MemoCreateCommit.swift */,
 				387980E9CCA7C1C52EAAB6A0 /* MemoDetailView.swift */,
 				3674473015F8EB6863B69B0F /* MemoEditView.swift */,
+				D1885F304E531842D0CD13BB /* MemoOutlineSheet.swift */,
 				59C38DBB41BA706C678AB9BD /* MemoEditViewModel.swift */,
 				E3328D871910187ED827B6CE /* NotebookPickerSheet.swift */,
 				04B6BCA279F8E8A4774A7C0A /* NoteImageFontPickerView.swift */,
@@ -551,6 +556,7 @@
 				2035E878FD92B74D889D6047 /* LocalMirrorTests.swift */,
 				82E057D0906932A00DF62EBB /* MemoCreateCommitTests.swift */,
 				2080FD276D6ED7161B7DB973 /* MemoEditViewModelTests.swift */,
+				61F395901EE4D496CD049CF3 /* MemoOutlineTests.swift */,
 				C8D1DC59EC9FA65240DCBC19 /* MemoTemplatesTests.swift */,
 				1606EF8ADEA4921421EB0690 /* MobileUIParityTests.swift */,
 				E6159DBF27CC86920005E25D /* SyncProtocolTests.swift */,
@@ -712,6 +718,7 @@
 				8785D0133655387F399C3C58 /* LocalMirrorTests.swift in Sources */,
 				511A8DCB204AFCB2880AE51E /* MemoCreateCommitTests.swift in Sources */,
 				F1C912D8726DCB215E709E30 /* MemoEditViewModelTests.swift in Sources */,
+				736CF3DABEA0DD04DFA92204 /* MemoOutlineTests.swift in Sources */,
 				588019CB46131EDF8DCB2F53 /* MemoTemplatesTests.swift in Sources */,
 				A63E64622A06DF3842908A66 /* MobileUIParityTests.swift in Sources */,
 				1F8E6268C9DA330CA236B36F /* SyncProtocolTests.swift in Sources */,
@@ -758,6 +765,7 @@
 				08A3D4F0E80ACE44E36AD87D /* MemoCreateCommit.swift in Sources */,
 				CA033464E43E9CF7C86585E6 /* MemoDetailView.swift in Sources */,
 				7BDAD91E69B7B62D7D390CB5 /* MemoEditView.swift in Sources */,
+				236B99EC00ACBBE028254B7F /* MemoOutlineSheet.swift in Sources */,
 				FBB21A0292D846789C0F6E42 /* MemoEditViewModel.swift in Sources */,
 				4F3977342A76C352E95E14E7 /* MemoTemplates.swift in Sources */,
 				506702F1751945424AC4CB98 /* MobileUI.swift in Sources */,

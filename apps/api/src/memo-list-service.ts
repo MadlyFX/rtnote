@@ -9,14 +9,17 @@ import {
   getInfographicSummary,
   getPosterSummary,
   getTableSummary,
+  resolveMemoListScope,
   type MemoSummary,
 } from "@rtnote/shared";
+import { isMemoTitleBackfillPending } from "./memo-title-backfill";
 import { clampNumber, parseJsonArray } from "./entity-utils";
 import {
   memoNotebookAccessSql,
   notebookAccessBinds,
   type NotebookAccess,
 } from "./token-notebook-access";
+import { allNotesHiddenIdsSql } from "./notebook-service";
 import type { DatabaseAdapter } from "./storage-contract";
 
 export type MemoSummaryRow = {
@@ -24,6 +27,7 @@ export type MemoSummaryRow = {
   notebook_id: string;
   title: string | null;
   excerpt: string;
+  sort_key?: string;
   content_text?: string | null;
   is_poster?: number;
   content_markdown?: string | null;
@@ -47,11 +51,17 @@ type MemoListCursor = {
   updatedAt?: string;
   createdAt?: string;
   deletedAt?: string | null;
+  /** Literal title order, used until every note has a natural-order key. */
   title?: string;
+  /** Natural title order. */
+  titleKey?: string;
 };
 
 export type ListMemosInput = {
   workspaceId: string;
+  /** "all-notes" leaves out the notebooks this user hid from All notes. */
+  scope?: string;
+  userId?: string;
   includeTotal?: boolean;
   notebookId?: string;
   includeNotebookDescendants?: boolean;
@@ -111,10 +121,10 @@ const TITLE_SORT_EXPRESSION = `LOWER(CASE WHEN m.title IS NULL OR m.title IN (${
   ["", ...LEGACY_DEFAULT_MEMO_TITLES].map(sqlString).join(", ")
 }) THEN ${sqlString(DEFAULT_MEMO_TITLE)} ELSE m.title END)`;
 
-const normalizeMemoListSort =(value: string | undefined): MemoListSortMode =>
+const normalizeMemoListSort = (value: string | undefined): MemoListSortMode =>
   value === "created-desc" || value === "title-asc" || value === "title-desc" ? value : "updated-desc";
 
-const isTitleSort = (sort: MemoListSortMode): sort is "title-asc" | "title-desc" =>
+export const isTitleSort = (sort: string | undefined): sort is "title-asc" | "title-desc" =>
   sort === "title-asc" || sort === "title-desc";
 
 const normalizeMemoListFilter = (value: string | undefined): MemoListFilterMode =>
@@ -132,8 +142,14 @@ const encodeMemoListCursor = (
 
   if (sort === "created-desc") cursor.createdAt = memo.created_at;
   else if (isTitleSort(sort)) {
-    cursor.title = normalizeMemoTitle(memo.title).toLocaleLowerCase();
-    cursor.updatedAt = memo.updated_at;
+    if (memo.sort_key !== undefined) {
+      cursor.titleKey = memo.sort_key;
+      cursor.createdAt = memo.created_at;
+    } else {
+      // SQLite's LOWER only folds ASCII letters.
+      cursor.title = normalizeMemoTitle(memo.title).replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+      cursor.updatedAt = memo.updated_at;
+    }
   } else cursor.updatedAt = memo.updated_at;
 
   const bytes = new TextEncoder().encode(JSON.stringify(cursor));
@@ -185,9 +201,23 @@ export const listMemos = async (
   const limit = clampNumber(input.limit ?? DEFAULT_MEMO_LIST_LIMIT, 1, MAX_MEMO_LIST_LIMIT);
   const cursor = decodeMemoListCursor(input.cursor, sort);
   const deletedClause = includeTrash ? "m.is_deleted = 1" : "m.is_deleted = 0";
-  const titleSortExpression = TITLE_SORT_EXPRESSION;
+  // A list keeps the order it started with: a literal cursor stays literal
+  // even when the last missing title key arrives between two pages.
+  const natural = !includeTrash && isTitleSort(sort) && (cursor
+    ? cursor.titleKey !== undefined
+    : !await isMemoTitleBackfillPending(database));
+  const titleSortExpression = natural ? "f.sort_key" : TITLE_SORT_EXPRESSION;
+  const titleJoin = natural
+    ? "INNER JOIN memo_title_feed f ON f.id = m.id AND f.workspace_id = m.workspace_id AND f.notebook_id = m.notebook_id"
+    : "";
+  const titleSelect = natural ? "f.sort_key, " : "";
   const baseConditions = ["m.workspace_id = ?", deletedClause];
   const baseBinds: unknown[] = [input.workspaceId];
+
+  if (input.userId && resolveMemoListScope({ scope: input.scope, notebookId, q: query, tag, trash: includeTrash })) {
+    baseConditions.push(`m.notebook_id NOT IN (${allNotesHiddenIdsSql})`);
+    baseBinds.push(input.userId);
+  }
 
   if (notebookId) {
     if (input.includeNotebookDescendants) {
@@ -236,6 +266,7 @@ export const listMemos = async (
     if (sort === "created-desc") return "m.is_pinned DESC, m.created_at DESC, m.id DESC";
     if (isTitleSort(sort)) {
       const direction = sort === "title-desc" ? "DESC" : "ASC";
+      if (natural) return `f.is_pinned DESC, f.sort_key ${direction}, f.created_at DESC, f.id DESC`;
       return `m.is_pinned DESC, ${titleSortExpression} ${direction}, m.updated_at DESC, m.id DESC`;
     }
     return "m.is_pinned DESC, m.updated_at DESC, m.id DESC";
@@ -252,10 +283,13 @@ export const listMemos = async (
       cursorBinds.push(cursor.pinned ?? 0, cursor.pinned ?? 0, cursor.createdAt ?? "", cursor.createdAt ?? "", cursor.id);
     } else if (isTitleSort(sort)) {
       const titleOperator = sort === "title-desc" ? "<" : ">";
+      const tieColumn = natural ? "m.created_at" : "m.updated_at";
+      const tieValue = (natural ? cursor.createdAt : cursor.updatedAt) ?? "";
+      const title = (natural ? cursor.titleKey : cursor.title) ?? "";
       cursorConditions.push(
-        `(m.is_pinned < ? OR (m.is_pinned = ? AND (${titleSortExpression} ${titleOperator} ? OR (${titleSortExpression} = ? AND (m.updated_at < ? OR (m.updated_at = ? AND m.id < ?))))))`,
+        `(m.is_pinned < ? OR (m.is_pinned = ? AND (${titleSortExpression} ${titleOperator} ? OR (${titleSortExpression} = ? AND (${tieColumn} < ? OR (${tieColumn} = ? AND m.id < ?))))))`,
       );
-      cursorBinds.push(cursor.pinned ?? 0, cursor.pinned ?? 0, cursor.title ?? "", cursor.title ?? "", cursor.updatedAt ?? "", cursor.updatedAt ?? "", cursor.id);
+      cursorBinds.push(cursor.pinned ?? 0, cursor.pinned ?? 0, title, title, tieValue, tieValue, cursor.id);
     } else {
       cursorConditions.push("(m.is_pinned < ? OR (m.is_pinned = ? AND (m.updated_at < ? OR (m.updated_at = ? AND m.id < ?))))");
       cursorBinds.push(cursor.pinned ?? 0, cursor.pinned ?? 0, cursor.updatedAt ?? "", cursor.updatedAt ?? "", cursor.id);
@@ -300,12 +334,13 @@ export const listMemos = async (
              FROM raw_matches
              GROUP BY memo_id
            )
-           SELECT m.id, m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned,
+           SELECT m.id, ${titleSelect}m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned,
                   m.is_archived, m.is_deleted, m.created_at, m.updated_at, m.deleted_at, mc.revision,
                   mc.content_text, mc.content_markdown
            FROM search_matches s
            INNER JOIN memos m ON m.id = s.memo_id
            INNER JOIN memo_contents mc ON mc.memo_id = m.id
+           ${titleJoin}
            WHERE ${cursorConditions.join(" AND ")}
            ORDER BY ${getOrderBy()}
            LIMIT ?`,
@@ -346,11 +381,12 @@ export const listMemos = async (
     const searchCursorBinds = [...cursorBinds, likeQuery, likeQuery, likeQuery];
     const [rows, totalRow] = await Promise.all([
       database.prepare(
-        `SELECT m.id, m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned,
+        `SELECT m.id, ${titleSelect}m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned,
                 m.is_archived, m.is_deleted, m.created_at, m.updated_at, m.deleted_at, mc.revision,
                 mc.content_text, mc.content_markdown
          FROM memos m
          INNER JOIN memo_contents mc ON mc.memo_id = m.id
+         ${titleJoin}
          WHERE ${searchCursorConditions.join(" AND ")}
          ORDER BY ${getOrderBy()}
          LIMIT ?`,
@@ -365,22 +401,44 @@ export const listMemos = async (
     return finish(rows.results, totalRow?.count);
   }
 
-  const [rows, totalRow] = await Promise.all([
+  const readPage = async (conditions: string[], binds: unknown[], rowLimit: number) => (await
     database.prepare(
-      `SELECT m.id, m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned,
+      `SELECT m.id, ${titleSelect}m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned,
               m.is_archived, m.is_deleted, m.created_at, m.updated_at, m.deleted_at, mc.revision,
               mc.content_text, mc.content_markdown
        FROM memos m
        INNER JOIN memo_contents mc ON mc.memo_id = m.id
-       WHERE ${cursorConditions.join(" AND ")}
+       ${titleJoin}
+       WHERE ${conditions.join(" AND ")}
        ORDER BY ${getOrderBy()}
        LIMIT ?`,
-    ).bind(...cursorBinds, pageLimit).all<MemoSummaryRow>(),
+    ).bind(...binds, rowLimit).all<MemoSummaryRow>()).results;
+
+  const readRows = async () => {
+    if (!natural || !cursor) return readPage(cursorConditions, cursorBinds, pageLimit);
+    // One OR condition would make SQLite walk the index from its start on every
+    // page. Each of these adjacent ranges starts right after the cursor.
+    const pinned = cursor.pinned ?? 0;
+    const ranges: Array<[string, unknown[]]> = [
+      ["f.is_pinned = ? AND f.sort_key = ? AND (f.created_at, f.id) < (?, ?)", [pinned, cursor.titleKey, cursor.createdAt ?? "", cursor.id]],
+      [`f.is_pinned = ? AND f.sort_key ${sort === "title-desc" ? "<" : ">"} ?`, [pinned, cursor.titleKey]],
+      ...(pinned ? [["f.is_pinned = 0", []] as [string, unknown[]]] : []),
+    ];
+    const rows: MemoSummaryRow[] = [];
+    for (const [condition, binds] of ranges) {
+      rows.push(...await readPage([...baseConditions, condition], [...baseBinds, ...binds], pageLimit - rows.length));
+      if (rows.length >= pageLimit) break;
+    }
+    return rows;
+  };
+
+  const [rows, totalRow] = await Promise.all([
+    readRows(),
     input.includeTotal === false ? Promise.resolve(null) : database.prepare(
       `SELECT COUNT(*) AS count
        FROM memos m
        WHERE ${baseConditions.join(" AND ")}`,
     ).bind(...baseBinds).first<{ count: number }>(),
   ]);
-  return finish(rows.results, totalRow?.count);
+  return finish(rows, totalRow?.count);
 };

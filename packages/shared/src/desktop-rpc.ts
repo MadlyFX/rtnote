@@ -1,3 +1,5 @@
+import type { MemoListScope } from "./notebooks";
+import type { NotebookUpdateInput } from "./schemas";
 import type { MemoDetail, MemoSummary, MemoTemplate, Notebook, ResourceListItem, ResourceStorageSummary } from "./types";
 import type { TiptapDoc } from "./content";
 
@@ -62,6 +64,7 @@ export const DESKTOP_RPC_METHODS = [
 export type DesktopRpcMethod = (typeof DESKTOP_RPC_METHODS)[number];
 
 export type DesktopMemoListParams = {
+  scope?: MemoListScope;
   notebookId?: string | null;
   notebookIds?: string[];
   q?: string;
@@ -145,7 +148,7 @@ export type DesktopRpcResponses = {
 export type DesktopRpcParams = {
   "notebook.list": Record<string, never>;
   "notebook.create": { name: string; parentId?: string | null };
-  "notebook.update": { notebookId: string; name?: string; parentId?: string | null; sortOrder?: number };
+  "notebook.update": { notebookId: string } & NotebookUpdateInput;
   "notebook.delete": { notebookId: string };
   "notebook.restore": { notebookId: string };
   "template.list": Record<string, never>;

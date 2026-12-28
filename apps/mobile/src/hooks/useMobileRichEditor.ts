@@ -273,6 +273,12 @@ export const useMobileRichEditor = ({
     await writeDraft(currentMemo);
   };
 
+  /** The editor had nothing to report: finish the pending flush, keep the note as it is. */
+  const confirmUnchanged = async () => {
+    flushResolverRef.current?.();
+    flushResolverRef.current = null;
+  };
+
   /**
    * `localOnly` stores the edit on the device at once, even while an online
    * save is running; it is used when the app leaves the foreground.
@@ -564,6 +570,7 @@ export const useMobileRichEditor = ({
   }, [active]);
 
   return {
+    confirmUnchanged,
     contentMarkdown: contentMarkdownRef.current,
     deleteResource,
     dirty,

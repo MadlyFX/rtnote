@@ -16,7 +16,9 @@ import type { AppContext, AppEnv, AuditActor, Bindings } from "./api-context";
 import { AppError } from "./app-error";
 import { createId } from "./entity-utils";
 import { apiError, badRequest, notFound } from "./http-errors";
-import type { ListMemosInput, ListMemosResult } from "./memo-list-service";
+import { isTitleSort, type ListMemosInput, type ListMemosResult } from "./memo-list-service";
+import { backfillMemoTitleFeed } from "./memo-title-backfill";
+import { notebookPreferenceUser } from "./notebook-service";
 import { getActorLabel, getAuditActor, getWorkspaceId, requireScopes } from "./request-auth";
 import { deleteReleasedResourceObjects } from "./resource-service";
 import {
@@ -27,6 +29,18 @@ import {
   type NotebookAccess,
 } from "./token-notebook-access";
 import type { DatabaseAdapter } from "./storage-contract";
+
+/** Runs optional work after the response. Contexts without a runtime skip it. */
+const runInBackground = (context: AppContext, work: () => Promise<unknown>) => {
+  let execution: AppContext["executionCtx"];
+  try {
+    execution = context.executionCtx;
+  } catch {
+    return;
+  }
+  execution.waitUntil(work().catch((error) => console.warn("[memos] background work failed", error)));
+};
+
 type MemoRouteDependencies = {
   clampNumber: (value: number, min: number, max: number) => number;
   createImageResource: (context: AppContext, input: {
@@ -192,15 +206,21 @@ export const registerMemoRoutes = (
     const denied = requireScopes(context, "read:memos");
     if (denied) return denied;
 
+    const sort = context.req.query("sort");
+    // The first title sorts after an upgrade fill in the missing title keys.
+    if (isTitleSort(sort)) runInBackground(context, () => backfillMemoTitleFeed(context.env.storage.db));
+
     return context.json(await dependencies.listMemos(context.env.storage.db, {
       workspaceId: getWorkspaceId(context),
+      scope: context.req.query("scope"),
+      userId: notebookPreferenceUser(context.get("auth")),
       includeTotal: context.req.query("includeTotal") !== "0",
       notebookId: context.req.query("notebookId"),
       includeNotebookDescendants: context.req.query("includeDescendants") === "1",
       query: context.req.query("q"),
       tag: context.req.query("tag"),
       includeTrash: context.req.query("trash") === "1",
-      sort: context.req.query("sort"),
+      sort,
       filter: context.req.query("filter"),
       limit: Number(context.req.query("limit") ?? 100),
       cursor: context.req.query("cursor"),

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link2, X } from "lucide-react";
 import { getMemoDisplayTitle } from "@rtnote/shared";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,13 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import {
+  ChooseHeadingButton,
+  NoteLinkHeadingList,
+  useNoteHeadingMenu,
+  type LoadTargetMemoHeadings,
+  type NoteLinkHeadingLabels,
+} from "./note-link-headings";
 
 export const EditorNoteLinkPicker = ({
   query,
@@ -19,6 +27,8 @@ export const EditorNoteLinkPicker = ({
   onQueryChange,
   onClose,
   onInsert,
+  loadHeadings,
+  headingLabels,
 }: {
   query: string;
   isLoading: boolean;
@@ -26,10 +36,30 @@ export const EditorNoteLinkPicker = ({
   currentMemoId: string;
   onQueryChange: (query: string) => void;
   onClose: () => void;
-  onInsert: (memo: MemoSummary) => void;
+  onInsert: (memo: MemoSummary, heading?: string | null) => void;
+  loadHeadings: LoadTargetMemoHeadings;
+  headingLabels: NoteLinkHeadingLabels;
 }) => {
   const { t } = useTranslation();
   const candidates = memos.filter((candidate) => candidate.id !== currentMemoId && !candidate.isDeleted);
+  const [selectedId, setSelectedId] = useState("");
+  const [headingMemo, setHeadingMemo] = useState<MemoSummary | null>(null);
+  const [headingQuery, setHeadingQuery] = useState("");
+  const headingMenu = useNoteHeadingMenu({ memo: headingMemo, query: headingQuery, loadHeadings, onSelect: onInsert });
+  const openHeadings = (candidate: MemoSummary) => {
+    setHeadingQuery("");
+    setHeadingMemo(candidate);
+  };
+  const closeButton = (
+    <button
+      type="button"
+      className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+      aria-label={t("noteLinkPicker.close")}
+      onClick={onClose}
+    >
+      <X className="h-4 w-4" />
+    </button>
+  );
 
   return (
     <div
@@ -37,7 +67,20 @@ export const EditorNoteLinkPicker = ({
       role="dialog"
       aria-label={t("noteLinkPicker.title")}
     >
-      <Command shouldFilter={false}>
+      {headingMemo ? (
+        <NoteLinkHeadingList
+          memo={headingMemo}
+          memoTitle={getMemoDisplayTitle(headingMemo.title, t("common.untitledMemo"))}
+          menu={headingMenu}
+          query={headingQuery}
+          labels={headingLabels}
+          onQueryChange={setHeadingQuery}
+          onBack={() => setHeadingMemo(null)}
+          onSelect={onInsert}
+          headerAction={closeButton}
+        />
+      ) : (
+      <Command shouldFilter={false} value={selectedId} onValueChange={setSelectedId}>
         <div className="flex items-center justify-between border-b border-slate-100 pr-2">
           <CommandInput
             autoFocus
@@ -46,16 +89,15 @@ export const EditorNoteLinkPicker = ({
             onValueChange={onQueryChange}
             onKeyDown={(event) => {
               if (event.key === "Escape") onClose();
+              const input = event.currentTarget;
+              if (event.key !== "ArrowRight" || input.selectionStart !== input.value.length) return;
+              const candidate = candidates.find((item) => item.id === selectedId) ?? candidates[0];
+              if (!candidate) return;
+              event.preventDefault();
+              openHeadings(candidate);
             }}
           />
-          <button
-            type="button"
-            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            aria-label={t("noteLinkPicker.close")}
-            onClick={onClose}
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {closeButton}
         </div>
         <CommandList>
           {isLoading ? (
@@ -69,6 +111,10 @@ export const EditorNoteLinkPicker = ({
                     <Link2 className="h-4 w-4 shrink-0 text-slate-600" />
                     <span className="min-w-0 flex-1 truncate">{getMemoDisplayTitle(candidate.title, t("common.untitledMemo"))}</span>
                     <span className="max-w-40 truncate text-xs text-slate-400">{candidate.excerpt}</span>
+                    <ChooseHeadingButton
+                      label={`${headingLabels.chooseSection}: ${getMemoDisplayTitle(candidate.title, t("common.untitledMemo"))}`}
+                      onChoose={() => openHeadings(candidate)}
+                    />
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -76,6 +122,7 @@ export const EditorNoteLinkPicker = ({
           )}
         </CommandList>
       </Command>
+      )}
     </div>
   );
 };

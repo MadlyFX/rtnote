@@ -50,3 +50,20 @@ figure[data-type="image-figure"] > figcaption:empty {
 :is(:root.dark, :root[data-theme="dark"]) [data-ee-border-color="purple"] { border-color: #bd9cdb !important; }
 :is(:root.dark, :root[data-theme="dark"]) [data-ee-border-color="pink"] { border-color: #e29cbe !important; }
 :is(:root.dark, :root[data-theme="dark"]) [data-ee-border-color="red"] { border-color: #ec9691 !important; }
+
+/* Bookmark card: a paragraph whose first item is a marked web link. It stays
+   ordinary text everywhere this rule is unknown. */
+p:has(> a.rtnote-bookmark-card[href^="http"]:first-child) {
+  margin: 0.75em 0;
+  padding: 0.7em 0.9em;
+  border: 1px solid #d6d3d1;
+  border-radius: 0.6em;
+  font-size: 0.9em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+p > a.rtnote-bookmark-card[href^="http"]:first-child {
+  font-size: 1.1em;
+  font-weight: 600;
+}
+:is(:root.dark, :root[data-theme="dark"]) p:has(> a.rtnote-bookmark-card[href^="http"]:first-child) { border-color: #57534e; }

@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Alert, Pressable, Text } from "../components/LocalizedText";
-import { ATTACHMENT_TEXT_PREFIX, getNotebookScopeIds, hasDiagramDocumentMarker, type MemoDetail, type MemoSummary, type Notebook } from "@rtnote/shared";
+import { ATTACHMENT_TEXT_PREFIX, getNotebookScopeIds, getRecentNotebookUpdate, getStartupNotebookTarget, hasDiagramDocumentMarker, resolveStartupNotebook, STARTUP_CATALOG_TIMEOUT_MS, type MemoDetail, type MemoSummary, type Notebook, type StartupNotebookPreference } from "@rtnote/shared";
 import { MOBILE_UI_METRICS } from "@rtnote/shared/mobile-ui";
 import { DEFAULT_VOICE_MEMO_MAX_DURATION_MINUTES, type VoiceMemoMaxDurationMinutes } from "@rtnote/shared/voice-memo-names";
 import { clearMobileMemoDraft, readMobileMemoDraft, type MobileMemoDraft } from "../lib/mobile-drafts";
@@ -26,12 +26,17 @@ import {
   readMobileImageCompressionEnabled,
   readMobileVoiceMemoMaxDuration,
   readMobileShowDescendantNotes,
+  readMobileTapBodyToEdit,
   readMobileMemoListDensity,
   writeMobileImageCompressionEnabled,
   writeMobileVoiceMemoMaxDuration,
   saveMobileShowDescendantNotes,
+  writeMobileTapBodyToEdit,
   writeMobileMemoListDensity,
   type MobileMemoListDensity,
+  readMobileStartupNotebookState,
+  rememberMobileNotebook,
+  writeMobileStartupNotebookPreference,
 } from "../lib/preferences";
 import { localizeUntitledMemoTitle, localizeMissingNotebookName, toMobileSyncErrorSourceText, useMobileLocale, getMobileCatalog } from "../lib/mobile-locale";
 import { useSession } from "../lib/session";
@@ -112,6 +117,7 @@ type MemoView = "notebook" | "trash";
 type RichEditingSession = {
   draft: MobileMemoDraft | null;
   initialFocus: "body" | "title";
+  initialBodyTargetJson?: string | null;
   memo: MemoDetail;
 };
 type MobileMemoListCacheSnapshot = Array<[QueryKey, InfiniteData<ListMemosResponse> | undefined]>;
@@ -138,7 +144,37 @@ export const WorkspaceScreen = ({
   const dataScope = createMobileDataScope(session?.baseUrl ?? "", session?.user?.id);
   const [activeView, setActiveView] = useState<MobileView>("notes");
   const [activeNotebookId, setActiveNotebookId] = useState<string>(ALL_NOTES_ID);
-  const autoSelectedDemoNotebookRef = useRef(false);
+  const [initialStartupNotebookState, setInitialStartupNotebookState] = useState<Awaited<ReturnType<typeof readMobileStartupNotebookState>> | null>(null);
+  const [startupNotebookPreference, setStartupNotebookPreference] = useState<StartupNotebookPreference | null>(null);
+  const [startupNotebookPending, setStartupNotebookPending] = useState(true);
+  const [startupCatalogWaitExpired, setStartupCatalogWaitExpired] = useState(false);
+  const [startupNotebookSaving, setStartupNotebookSaving] = useState(false);
+  const [startupNotebookSaveFailed, setStartupNotebookSaveFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void readMobileStartupNotebookState(dataScope).then((state) => {
+      if (!active) return;
+      setInitialStartupNotebookState(state);
+      setStartupNotebookPreference(state.preference);
+    });
+    const timer = setTimeout(() => setStartupCatalogWaitExpired(true), STARTUP_CATALOG_TIMEOUT_MS);
+    return () => { active = false; clearTimeout(timer); };
+  }, [dataScope]);
+
+  const updateStartupNotebookPreference = async (preference: StartupNotebookPreference) => {
+    setStartupNotebookSaving(true);
+    try {
+      await writeMobileStartupNotebookPreference(dataScope, preference);
+      setStartupNotebookPreference(preference);
+      setStartupNotebookSaveFailed(false);
+    } catch {
+      setStartupNotebookSaveFailed(true);
+    } finally {
+      setStartupNotebookSaving(false);
+    }
+  };
+
   const [memoView, setMemoView] = useState<MemoView>("notebook");
   const [memoFilterMode, setMemoFilterMode] = useState<MemoFilterMode>("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -149,6 +185,7 @@ export const WorkspaceScreen = ({
   // Null until the stored value loads, so lists never flash the wrong notebook scope.
   const [showDescendantNotes, setShowDescendantNotes] = useState<boolean | null>(null);
   const [showDescendantNotesSaveFailed, setShowDescendantNotesSaveFailed] = useState(false);
+  const [tapBodyToEditEnabled, setTapBodyToEditEnabled] = useState(false);
   const [selectedMemoId, setSelectedMemoId] = useState<string | null>(null);
   const [imageShareFromList, setImageShareFromList] = useState(false);
   const [searchText, setSearchText] = useState("");
@@ -209,6 +246,7 @@ export const WorkspaceScreen = ({
     syncQueueScope,
   });
   const {
+    isInitialNotebookRefreshPending,
     initialSyncError: initialMirrorSyncError,
     initialSyncProgress: initialMirrorSyncProgress,
     isInitialStatusPending: isInitialMirrorStatusPending,
@@ -229,21 +267,32 @@ export const WorkspaceScreen = ({
 
   const notebooks = notebooksQuery.data?.notebooks ?? [];
   useEffect(() => {
-    // The seeded example notes live in one English notebook (stored slug/id).
-    const preferredNotebookId = notebooks.find((notebook) => notebook.slug === "feature-demos")?.id
-      ?? "nb_demo_features_en";
-
-    if (!notebooks.some((notebook) => notebook.id === preferredNotebookId)) {
+    if (!startupNotebookPending || !initialStartupNotebookState) return;
+    if (activeNotebookId !== ALL_NOTES_ID || selectedTag || memoView !== "notebook") {
+      setStartupNotebookPending(false);
       return;
     }
-
-    if (!autoSelectedDemoNotebookRef.current && activeNotebookId === ALL_NOTES_ID && !selectedTag) {
-      autoSelectedDemoNotebookRef.current = true;
-      setActiveNotebookId(preferredNotebookId);
-    }
-  }, [activeNotebookId, notebooks, selectedTag]);
+    const target = getStartupNotebookTarget(initialStartupNotebookState.preference, initialStartupNotebookState.recent);
+    const catalog = notebooksQuery.isSuccess && !notebooksQuery.isFetching ? notebooks : undefined;
+    const resolved = resolveStartupNotebook(target, catalog);
+    // A target missing from the cached list may arrive with startup sync. Wait
+    // briefly, but never hold the list back on a slow network.
+    if ((resolved === undefined || (target && resolved === null && isInitialNotebookRefreshPending && !startupCatalogWaitExpired)) && !notebooksQuery.isError) return;
+    setActiveNotebookId(resolved ?? ALL_NOTES_ID);
+    setStartupNotebookPending(false);
+  }, [activeNotebookId, initialStartupNotebookState, isInitialNotebookRefreshPending,
+    memoView, notebooks, notebooksQuery.isError, notebooksQuery.isFetching, notebooksQuery.isSuccess,
+    selectedTag, startupCatalogWaitExpired, startupNotebookPending]);
 
   const activeNotebook = notebooks.find((notebook) => notebook.id === activeNotebookId) ?? null;
+  useEffect(() => {
+    if (notebooksQuery.isSuccess && !notebooksQuery.isFetching && activeNotebookId !== ALL_NOTES_ID && !activeNotebook) {
+      setActiveNotebookId(ALL_NOTES_ID);
+    }
+    const recent = getRecentNotebookUpdate(memoView, selectedTag, activeNotebook);
+    if (recent !== undefined) void rememberMobileNotebook(dataScope, recent);
+  }, [activeNotebook, activeNotebookId, dataScope, memoView, notebooksQuery.isFetching, notebooksQuery.isSuccess, selectedTag]);
+
   const activeNotebookScopeIds = useMemo(
     () => (activeNotebookId === ALL_NOTES_ID || selectedTag ? [] : getNotebookScopeIds(notebooks, activeNotebookId, showDescendantNotes ?? true)),
     [activeNotebookId, notebooks, selectedTag, showDescendantNotes]
@@ -269,7 +318,7 @@ export const WorkspaceScreen = ({
       });
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ? Number(lastPage.nextCursor) : undefined,
-    enabled: Boolean(client) && showDescendantNotes !== null,
+    enabled: Boolean(client) && showDescendantNotes !== null && !startupNotebookPending,
     placeholderData: (previousData, previousQuery) =>
       previousQuery && memoQueriesShareScope("memos", previousQuery.queryKey, memosQueryKey) ? previousData : undefined,
   });
@@ -393,6 +442,8 @@ export const WorkspaceScreen = ({
   };
 
   const showAllNotes = () => {
+    setStartupNotebookPending(false);
+    if (memoView === "notebook" && !selectedTag) void rememberMobileNotebook(dataScope, null);
     setActiveView("notes");
     setMemoView("notebook");
     setActiveNotebookId(ALL_NOTES_ID);
@@ -463,7 +514,11 @@ export const WorkspaceScreen = ({
     return pending;
   }, []);
 
-  const openRichEditor = useCallback((memo: MemoDetail, initialFocus: "body" | "title" = "body") => {
+  const openRichEditor = useCallback((
+    memo: MemoDetail,
+    initialFocus: "body" | "title" = "body",
+    initialBodyTargetJson: string | null = null,
+  ) => {
     if (hasDiagramDocumentMarker(memo.contentMarkdown)) {
       Alert.alert(
         getMobileCatalog(resolvedLocale).mobile.workspace.diagramReadOnly,
@@ -476,7 +531,7 @@ export const WorkspaceScreen = ({
     beginEditorStartup();
     const open = (draft: MobileMemoDraft | null) => {
       memoDraftPrefetchRef.current.delete(memo.id);
-      setRichEditingSession({ draft, initialFocus, memo });
+      setRichEditingSession({ draft, initialFocus, initialBodyTargetJson, memo });
     };
     if (memoDraftValueRef.current.has(memo.id)) {
       open(memoDraftValueRef.current.get(memo.id) ?? null);
@@ -755,6 +810,11 @@ export const WorkspaceScreen = ({
         setShowDescendantNotes(enabled);
       }
     });
+    readMobileTapBodyToEdit().then((enabled) => {
+      if (mounted) {
+        setTapBodyToEditEnabled(enabled);
+      }
+    });
 
     return () => {
       mounted = false;
@@ -798,6 +858,11 @@ export const WorkspaceScreen = ({
     const result = await saveMobileShowDescendantNotes(enabled);
     setShowDescendantNotes(result.value);
     setShowDescendantNotesSaveFailed(!result.saved);
+  };
+
+  const handleTapBodyToEditChange = (enabled: boolean) => {
+    setTapBodyToEditEnabled(enabled);
+    void writeMobileTapBodyToEdit(enabled).catch(() => undefined);
   };
 
   const optimisticallyRemoveMemoIds = async (memoIds: string[]): Promise<MobileMemoListCacheSnapshot> => {
@@ -1184,7 +1249,7 @@ export const WorkspaceScreen = ({
           activeNotebook={activeNotebook}
           showDescendantNotes={showDescendantNotes ?? true}
           initialSyncProgress={initialMirrorSyncProgress}
-          isLoading={notebooksQuery.isLoading || (searchActive ? searchQuery.isLoading : memosQuery.isLoading) || (isInitialMirrorStatusPending && visibleMemos.length === 0)}
+          isLoading={startupNotebookPending || notebooksQuery.isLoading || (searchActive ? searchQuery.isLoading : memosQuery.isLoading) || (isInitialMirrorStatusPending && visibleMemos.length === 0)}
           isLoadingMore={searchActive ? searchQuery.isFetchingNextPage : memosQuery.isFetchingNextPage}
           isRefreshing={isRefreshing}
           memoFilterMode={memoFilterMode}
@@ -1242,6 +1307,15 @@ export const WorkspaceScreen = ({
           showDescendantNotes={showDescendantNotes ?? true}
           showDescendantNotesSaveFailed={showDescendantNotesSaveFailed}
           onShowDescendantNotesChange={(enabled) => void handleShowDescendantNotesChange(enabled)}
+          startupNotebook={{
+            preference: startupNotebookPreference,
+            notebooks: notebooksQuery.data?.notebooks,
+            onChange: (preference) => void updateStartupNotebookPreference(preference),
+            saveFailed: startupNotebookSaveFailed,
+            saving: startupNotebookSaving,
+          }}
+          tapBodyToEditEnabled={tapBodyToEditEnabled}
+          onTapBodyToEditChange={handleTapBodyToEditChange}
           onSignOut={signOut}
           onVoiceMemoMaxDurationChange={handleVoiceMemoMaxDurationChange}
           voiceMemoMaxDuration={voiceMemoMaxDuration}
@@ -1278,6 +1352,7 @@ export const WorkspaceScreen = ({
         onShare={(memo) => shareMemoMutation.mutate(memo)}
         syncError={selectedMemoSyncError}
         syncStatus={selectedMemoSyncStatus}
+        tapBodyToEditEnabled={tapBodyToEditEnabled}
         updateMutation={localUpdateMemoMutation}
         visible={Boolean(selectedMemoId)}
       />
@@ -1306,6 +1381,8 @@ export const WorkspaceScreen = ({
           return notebook.id;
         }}
         onSelect={(notebookId) => {
+          setStartupNotebookPending(false);
+          if (notebookId === ALL_NOTES_ID && memoView === "notebook") void rememberMobileNotebook(dataScope, null);
           setSelectedTag(null);
           setActiveNotebookId(notebookId);
           setNotebookPickerOpen(false);

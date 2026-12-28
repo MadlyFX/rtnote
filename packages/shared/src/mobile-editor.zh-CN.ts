@@ -4,6 +4,7 @@ import type { MobileEditorCopy } from "./mobile-editor";
 export const MOBILE_EDITOR_COPY_ZH_CN: MobileEditorCopy = {
   placeholder: "开始记录...",
   toolbar: "编辑器工具栏",
+  slashMenu: "插入块",
   actions: {
     undo: "撤销",
     redo: "重做",
@@ -16,6 +17,13 @@ export const MOBILE_EDITOR_COPY_ZH_CN: MobileEditorCopy = {
     decreaseListIndent: "减少列表层级（Shift + Tab）",
     blockquote: "引用",
     horizontalRule: "分割线",
+    heading1: "一级标题",
+    heading2: "二级标题",
+    heading3: "三级标题",
+    orderedList: "有序列表",
+    codeBlock: "代码块",
+    table: "表格",
+    details: "折叠块",
     format: "格式",
   },
   imageScale: "图片显示尺寸",

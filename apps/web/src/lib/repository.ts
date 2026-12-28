@@ -1,8 +1,8 @@
 import type { NotebookUpdateInput } from "@rtnote/shared";
 import { assertLocalMemoSnapshot } from "./local-memo-guard";
 import { localizeDefaultMemoTemplate } from "@rtnote/shared/memo-template-seeds";
-import { markdownToDoc, type MemoDetail, type MemoRevision, type MemoTemplate, type Notebook, type Resource, type ResourceListItem, type ResourceStorageSummary, type TagSummary, type TiptapDoc } from "@rtnote/shared";
-import { api } from "@/lib/api";
+import { markdownToDoc, STARTUP_CATALOG_TIMEOUT_MS, type MemoDetail, type MemoRevision, type MemoTemplate, type Notebook, type Resource, type ResourceListItem, type ResourceStorageSummary, type TagSummary, type TiptapDoc } from "@rtnote/shared";
+import { api, type ResourceUploadProgressOptions } from "@/lib/api";
 import {
   getLocalMemo,
   hasLocalMirrorData,
@@ -55,7 +55,7 @@ import { cacheLocalResourceBytes, getCachedLocalResourceBytes } from "@/lib/loca
 import { withRepositoryMutationEvents } from "@/lib/repository-events";
 
 export type RTNoteRepository = {
-  listNotebooks(): Promise<{ notebooks: Notebook[] }>;
+  listNotebooks(startupTarget?: string | null): Promise<{ notebooks: Notebook[] }>;
   createNotebook(input: { name: string; parentId?: string | null }): Promise<{ notebook: Notebook }>;
   updateNotebook(notebookId: string, input: NotebookUpdateInput): Promise<{ notebook: Notebook }>;
   deleteNotebook(notebookId: string): Promise<{ ok: true }>;
@@ -66,7 +66,7 @@ export type RTNoteRepository = {
   deleteTemplate(templateId: string): Promise<{ ok: true }>;
   /** With `locale`, an unedited default template is used in that UI language. */
   useTemplate(templateId: string, notebookId: string, locale?: string): Promise<{ memo: MemoDetail }>;
-  uploadMemoResource(memoId: string, file: File): Promise<{ resource: Resource }>;
+  uploadMemoResource(memoId: string, file: File, options?: ResourceUploadProgressOptions): Promise<{ resource: Resource }>;
   readResource(resourceId: string): Promise<Blob>;
   updateResource(resourceId: string, file: File, expectedContentHash: string): Promise<{ resource: Resource }>;
   listResources(): Promise<{ resources: ResourceListItem[]; summary: ResourceStorageSummary }>;
@@ -197,33 +197,52 @@ const beginNotebookListRefresh = (scope: string) => {
   return generation;
 };
 
-const applyRemoteNotebookList = async (scope: string, notebooks: Notebook[], generation: number) => {
+const applyRemoteNotebookList = async (
+  scope: string,
+  notebooks: Notebook[],
+  generation: number,
+  readCatalog = false,
+) => {
   if (notebookListGeneration.get(scope) !== generation) return;
-  const guards = await readNotebookSyncGuards(scope);
-  if (notebookListGeneration.get(scope) !== generation) return;
-  await reconcileLocalNotebooks(scope, notebooks, guards.pendingDeleteIds, guards.pendingCreateIds);
+  // One transaction, so the catalog returned to a waiting startup is the one
+  // just reconciled even if a bootstrap sync writes right after it.
+  const tables = [localDb.notebooks, localDb.syncQueue, ...(readCatalog ? [localDb.memos] : [])];
+  return localDb.transaction("rw", tables, async () => {
+    const guards = await readNotebookSyncGuards(scope);
+    if (notebookListGeneration.get(scope) !== generation) return;
+    await reconcileLocalNotebooks(scope, notebooks, guards.pendingDeleteIds, guards.pendingCreateIds, guards.pendingUpdateIds);
+    // Counting notes reads the whole local mirror, so only startup asks for it.
+    return readCatalog ? listLocalNotebooks(scope) : undefined;
+  });
 };
 
 export const createWebRepository = (scope: string): RTNoteRepository => {
   const isOffline = isBrowserOffline;
 
   return ({
-  async listNotebooks() {
+  async listNotebooks(startupTarget) {
     const local = await listLocalNotebooks(scope);
     if (local.notebooks.length > 0 || isOffline()) {
       if (!isOffline()) {
         const generation = beginNotebookListRefresh(scope);
-        void api.listNotebooks()
-          .then((remote) => applyRemoteNotebookList(scope, remote.notebooks, generation))
-          .catch(() => {});
+        const waitForRefresh = Boolean(startupTarget && !local.notebooks.some(({ id }) => id === startupTarget));
+        const refresh = api.listNotebooks()
+          .then((remote) => applyRemoteNotebookList(scope, remote.notebooks, generation, waitForRefresh))
+          .catch(() => undefined);
+        // A saved startup target may have reached the server since the last
+        // local read. Wait for it, but never leave startup hanging on a slow network.
+        if (waitForRefresh) {
+          const timeout = new Promise<undefined>((resolve) => setTimeout(resolve, STARTUP_CATALOG_TIMEOUT_MS));
+          return await Promise.race([refresh, timeout]) ?? await listLocalNotebooks(scope);
+        }
       }
       return local;
     }
 
     const generation = beginNotebookListRefresh(scope);
     const remote = await api.listNotebooks();
-    await applyRemoteNotebookList(scope, remote.notebooks, generation);
-    return remote;
+    const catalog = await applyRemoteNotebookList(scope, remote.notebooks, generation, Boolean(startupTarget));
+    return startupTarget ? catalog ?? await listLocalNotebooks(scope) : remote;
   },
 
   async createNotebook(input) {
@@ -327,7 +346,7 @@ export const createWebRepository = (scope: string): RTNoteRepository => {
     window.dispatchEvent(new CustomEvent("rtnote:sync-queue-changed"));
     return { memo };
   },
-  uploadMemoResource: async (memoId, file) => {
+  uploadMemoResource: async (memoId, file, options) => {
     if (isOffline()) {
       const resource = await createLocalResource(scope, memoId, file);
       await queueLocalAction(scope, "resource.create", resource.id, {
@@ -340,7 +359,7 @@ export const createWebRepository = (scope: string): RTNoteRepository => {
       window.dispatchEvent(new CustomEvent("rtnote:sync-queue-changed"));
       return { resource };
     }
-    const result = await api.uploadMemoResource(memoId, file);
+    const result = await api.uploadMemoResource(memoId, file, options);
     await putLocalResource(scope, { ...result.resource, memoTitle: null, memoExcerpt: null, memoDeleted: false });
     return result;
   },
@@ -475,6 +494,7 @@ export const createWebRepository = (scope: string): RTNoteRepository => {
     }
 
     const remote = await api.listMemos({
+      scope: params.scope,
       notebookId: params.notebookId,
       includeTotal: params.includeTotal,
       // The scope reaches sub-notebooks only when it lists more than the notebook itself.

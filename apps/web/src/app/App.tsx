@@ -320,6 +320,7 @@ const AuthenticatedWorkspace = ({
       )}
       <Suspense fallback={<AuthLoadingScreen />}>
         {oauthAuthorize ? <OAuthAuthorizePage user={session.user} /> : siteManagement ? <NotebookSiteManagementPage /> : <WorkspaceApp
+          key={JSON.stringify([getConfiguredDesktopApiBaseUrl(), session.user?.id])}
           authRequired={session.authRequired}
           demoMode={session.demoMode}
           isLoggingOut={logoutMutation.isPending}

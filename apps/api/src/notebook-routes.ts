@@ -8,6 +8,7 @@ import {
   createNotebookRecord,
   deleteNotebookRecord,
   listNotebooks,
+  notebookPreferenceUser,
   restoreNotebookRecord,
   updateNotebookRecord,
 } from "./notebook-service";
@@ -36,6 +37,7 @@ export const registerNotebookRoutes = (
         c.env.storage.db,
         getWorkspaceId(c),
         await resolveRequestNotebookAccess(c),
+        notebookPreferenceUser(c.get("auth")),
       ),
     });
   });

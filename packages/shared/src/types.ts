@@ -18,6 +18,7 @@ export type Notebook = {
   isBold?: boolean;
   iconInverted?: boolean;
   rowInverted?: boolean;
+  hiddenFromAllNotes?: boolean;
   sortOrder: number;
   memoCount: number;
   lastMemoUpdatedAt: string | null;
@@ -171,6 +172,14 @@ export type ResourceListItem = Resource & {
   memoTitle: string | null;
   memoExcerpt: string | null;
   memoDeleted: boolean;
+};
+
+export type ResourceUsage = {
+  id: string;
+  /** Notes, including notes in the trash, whose current content shows the attachment. */
+  noteCount: number;
+  /** Not in any current note, but still in an older version of its own note. */
+  inOlderVersions: boolean;
 };
 
 export type ResourceStorageSummary = {
