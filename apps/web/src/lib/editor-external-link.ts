@@ -77,7 +77,7 @@ export const isAttachmentLinkHref = (href: string | null | undefined): boolean =
 
 export const isNoteLinkHref = (href: string | null | undefined): boolean => {
   if (!href) return false;
-  return href.startsWith("#memo=");
+  return href.startsWith("#memo=") || href.startsWith("/?heading=");
 };
 
 /** Build Markdown link syntax for source mode. */

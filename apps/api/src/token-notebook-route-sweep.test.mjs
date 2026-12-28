@@ -175,6 +175,34 @@ test("the same calls reach that content with an unlimited token", async () => {
   expect(new Set(changes).size).toBeGreaterThan(8);
 }, 120_000);
 
+// These routes reject the sweep's generic bodies, so they get valid ones here.
+test("attachment usage and import records stay inside a limited token's notebooks", async () => {
+  const key = "a".repeat(32);
+  for (const limited of [true, false]) {
+    const { request, json, memo, open, resource } = await createInstance(limited);
+    const post = async (path, body, token) => {
+      const response = await request(path, json("POST", body), token);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const lookup = async (token) => (await post("/api/v1/imports/origins/lookup", { format: "markdown", keys: [key] }, token)).matches.map((match) => match.memo.id);
+    const record = (memoId, token) => post("/api/v1/imports/origins", { format: "markdown", items: [{ key, memoId }] }, token);
+
+    const { usage } = await post("/api/v1/resources/usage", { ids: [resource.id] });
+    expect(usage.map(({ id }) => id)).toEqual(limited ? [] : [resource.id]);
+
+    await record(memo.id);
+    expect(await lookup("eev_setup")).toEqual(limited ? [] : [memo.id]);
+    await record(memo.id, "eev_setup");
+    expect(await lookup()).toEqual(limited ? [] : [memo.id]);
+    // Replacing the record of a hidden note is refused too.
+    await record(open.id);
+    expect(await lookup("eev_setup")).toEqual([limited ? memo.id : open.id]);
+    await record(open.id, "eev_setup");
+    expect(await lookup()).toEqual([open.id]);
+  }
+});
+
 const sweepTools = async (limited) => {
   const instance = await createInstance(limited);
   const leaks = [];

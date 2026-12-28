@@ -54,7 +54,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { EditorToolbar } from "./EditorToolbar";
-import { EditorOutline } from "./EditorOutline";
+import { EditorOutline, EditorOutlineDrawer } from "./EditorOutline";
 import { EditorMagazineHeader } from "./editor/EditorMagazineHeader";
 import {
   createEditorInstanceMemoIdentity,
@@ -89,6 +89,8 @@ import {
   type SlashCommandActions,
   type SlashCommandLabels,
 } from "./editor/SlashCommandMenu";
+import { createVideoEmbedExtension, pasteVideoUrl, videoEmbedLabels } from "./editor/VideoEmbed";
+import { formatNoteHeadingLinkText, type LoadTargetMemoHeadings } from "./editor/note-link-headings";
 import {
   createNoteLinkSuggestionExtension,
   type NoteLinkSuggestionLabels,
@@ -113,7 +115,8 @@ import {
 } from "./editor/math-formula";
 import { memoShareQueryKey, ShareMemoDialog } from "./dialogs/ShareMemoDialog";
 import { ShareNoteImageDialog } from "./dialogs/ShareNoteImageDialog";
-import { api } from "@/lib/api";
+import { api, MAX_SINGLE_REQUEST_UPLOAD_BYTES, type ResourceUploadProgressOptions } from "@/lib/api";
+import { formatBytes } from "@/lib/format-bytes";
 import { isDesktopResourceRuntime, stageDesktopResource, toDesktopResourceDownloadUrl, toDesktopResourceUrl } from "@/lib/desktop-resources";
 import { contentReferencesStagedResourceUrl, findMatchingMemoResource, repairMemoStagedResourceUrls, repairTiptapStagedResourceUrls } from "@/lib/staged-resource-repair";
 import { cn, parseTagsText } from "@/lib/utils";
@@ -150,10 +153,14 @@ import {
   type MemoSummary,
   type MemoEditSession,
   type TiptapDoc,
+  createLinkCard,
   createMemoLinkHref,
+  extractDocHeadingAnchors,
   getRichTextSelectionContext,
   markdownForRichTextSelection,
+  parseExternalVideoUrl,
   parseMemoLinkHref,
+  parseMemoLinkTarget,
   getMemoDisplayTitle,
 } from "@rtnote/shared";
 import { NEW_IMAGE_WIDTH_PERCENT } from "@rtnote/shared/image-display";
@@ -206,7 +213,7 @@ import {
   shouldShowEditorLinkOpenHint,
   type EditorLinkOpenMode,
 } from "@/lib/editor-link-click";
-import { activateHeadingAnchorClick, parseHeadingAnchorHref } from "@/lib/editor-heading-anchor";
+import { activateHeadingAnchorClick, parseHeadingAnchorHref, scrollEditorToHeadingAnchor } from "@/lib/editor-heading-anchor";
 import {
   formatMarkdownLink,
   insertMarkdownSnippet,
@@ -214,6 +221,7 @@ import {
 } from "@/lib/editor-external-link";
 import { createFileBatchQueue, processFileUploadBatch } from "@/lib/file-batch";
 import { resourceToMarkdown } from "@/lib/markdown-resource-paste";
+import { getClipboardTableOverFiles } from "@/lib/clipboard-table";
 import { pasteBlockMarkdown } from "@/lib/markdown-text-paste";
 import { MEMO_ID_REMAPPED_EVENT, MEMO_SYNC_ACKNOWLEDGED_EVENT } from "@/lib/sync-events";
 import { useStandaloneMobileEditor } from "@/hooks/useStandaloneMobileEditor";
@@ -346,9 +354,9 @@ type EditorPaneProps = {
   documentActionRequest?: MemoDocumentActionRequest | null;
   onDocumentActionConsumed?: (requestId: number) => void;
   selectionActionBar?: ReactNode;
-  onOpenMemo?: (memoId: string) => void;
+  onOpenMemo?: (memoId: string, options?: { heading?: string | null }) => void;
   pluginHost: RTNotePluginHost;
-  pluginNavigationRequest?: { id: number; noteId: string; search: string } | null;
+  pluginNavigationRequest?: { id: number; noteId: string; search?: string; heading?: string | null } | null;
   onOpenExecutionCenter: () => void;
   demoMode?: boolean;
 };
@@ -465,6 +473,9 @@ const RichEditorPane = ({
   const [editorStateVersion, setEditorStateVersion] = useState(0);
   const [editorContentVersion, setEditorContentVersion] = useState(0);
   const [imageUploadState, setImageUploadState] = useState<"idle" | "compressing" | "uploading" | "error">("idle");
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
+  const [uploadConfirmedLabel, setUploadConfirmedLabel] = useState<string | null>(null);
+  const uploadConfirmedTimerRef = useRef<number | null>(null);
   const [imagePreview, setImagePreview] = useState<ImagePreviewRequestDetail | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const spellcheckEnabled = useEditorSpellcheckPreference();
@@ -770,13 +781,33 @@ const RichEditorPane = ({
       getLabels: () => slashCommandLabelsRef.current,
     });
   }
+  const videoEmbedLabelsRef = useRef(videoEmbedLabels(t));
+  videoEmbedLabelsRef.current = videoEmbedLabels(t);
+  const noteHeadingLabels = {
+    chooseSection: t("noteLinkPicker.chooseSection"),
+    searchSectionPlaceholder: t("noteLinkPicker.searchSectionPlaceholder"),
+    wholeNote: t("noteLinkPicker.wholeNote"),
+    loadingHeadings: t("noteLinkPicker.loadingHeadings"),
+    noHeadings: t("noteLinkPicker.noHeadings"),
+    emptyHeadings: t("noteLinkPicker.emptyHeadings"),
+    backToNotes: t("noteLinkPicker.backToNotes"),
+  };
+  const repositoryRef = useRef(repository);
+  repositoryRef.current = repository;
+  const loadNoteHeadings = useCallback<LoadTargetMemoHeadings>(async (target) => {
+    const { memo: detail } = await repositoryRef.current.getMemo(target.id);
+    if (detail.isDeleted) return null;
+    return extractDocHeadingAnchors(resolveMemoContentDoc(detail.contentJson, detail.contentMarkdown, detail));
+  }, []);
   const noteLinkSuggestionLabelsRef = useRef<NoteLinkSuggestionLabels>({
+    ...noteHeadingLabels,
     menu: "",
     empty: "",
     close: "",
     untitled: "",
   });
   noteLinkSuggestionLabelsRef.current = {
+    ...noteHeadingLabels,
     menu: t("noteLinkPicker.title"),
     empty: t("noteLinkPicker.empty"),
     close: t("noteLinkPicker.close"),
@@ -791,6 +822,7 @@ const RichEditorPane = ({
         const result = await repository.listMemos({ q: query, limit: 20, includeTotal: false });
         return result.memos;
       },
+      loadHeadings: loadNoteHeadings,
     });
   }
   const hydratingRef = useRef(false);
@@ -803,7 +835,14 @@ const RichEditorPane = ({
     memo?.id ?? null,
   );
   const editorInstanceMemoKey = editorInstanceMemoIdentityRef.current.instanceKey;
-  useEffect(() => setImageUploadState("idle"), [editorInstanceMemoKey]);
+  useEffect(() => {
+    setImageUploadState("idle");
+    setUploadProgressText(null);
+    setUploadConfirmedLabel(null);
+  }, [editorInstanceMemoKey]);
+  useEffect(() => () => {
+    if (uploadConfirmedTimerRef.current) window.clearTimeout(uploadConfirmedTimerRef.current);
+  }, []);
   const editorIsHydratedForCurrentMemo = isEditorInstanceHydratedForMemo(
     editorInstanceMemoIdentityRef.current,
     hydratedEditorMemoId,
@@ -976,7 +1015,12 @@ const RichEditorPane = ({
     }
   }, [focusMobileInputTarget, isMobileViewport, memo?.id, mobileDefaultEditMemoId, onMobileDefaultEditConsumed, readOnly]);
 
-  const uploadEditorResource = useCallback(async (targetMemoId: string, uploadFile: File, isImage: boolean) => {
+  const uploadEditorResource = useCallback(async (
+    targetMemoId: string,
+    uploadFile: File,
+    isImage: boolean,
+    uploadOptions?: ResourceUploadProgressOptions,
+  ) => {
     const mimeType = resolveResourceUploadMimeType(uploadFile.name, uploadFile.type);
     if (mimeType !== uploadFile.type) uploadFile = new File([uploadFile], uploadFile.name, { type: mimeType, lastModified: uploadFile.lastModified });
     const imageHost = isImage ? activeExternalImageHost() : null;
@@ -993,8 +1037,21 @@ const RichEditorPane = ({
       }
       if (external) return external;
     }
+    // Large files upload in the background during sync, where an interrupted upload can continue.
+    if (isDesktopResourceRuntime() && uploadFile.size > MAX_SINGLE_REQUEST_UPLOAD_BYTES) {
+      const staged = await stageDesktopResource(targetMemoId, uploadFile);
+      if (staged) {
+        return {
+          kind: isImage ? "image" as const : "attachment" as const,
+          filename: uploadFile.name,
+          mimeType: uploadFile.type || null,
+          byteSize: uploadFile.size,
+          url: `rtnote-staged://${staged.id}`,
+        };
+      }
+    }
     try {
-      const resource = (await repository.uploadMemoResource(targetMemoId, uploadFile)).resource;
+      const resource = (await repository.uploadMemoResource(targetMemoId, uploadFile, uploadOptions)).resource;
       return { ...resource, url: toDesktopResourceUrl(resource.url) };
     } catch (error) {
       if (!isDesktopResourceRuntime()) throw error;
@@ -1091,11 +1148,32 @@ const RichEditorPane = ({
           const isImage = SUPPORTED_PASTE_IMAGE_TYPES.has(resolveResourceUploadMimeType(file.name, file.type));
           const placeholder = placeholderByFile.get(file);
           setImageUploadState("uploading");
+          setUploadProgressText(null);
           if (placeholder) updateImageUploadPlaceholder(editorRef.current, placeholder,
             t("editor.uploadState.uploading"));
-          const resource = await uploadEditorResource(targetMemoId, uploadFile, isImage);
+          const resource = await uploadEditorResource(targetMemoId, uploadFile, isImage, {
+            onPartUploaded: (uploadedBytes, totalBytes) => {
+              const label = t("editor.uploadState.uploadingProgress", {
+                percent: Math.min(100, Math.round((uploadedBytes / Math.max(1, totalBytes)) * 100)),
+                uploaded: formatBytes(uploadedBytes),
+                total: formatBytes(totalBytes),
+              });
+              setUploadProgressText(label);
+              if (placeholder) updateImageUploadPlaceholder(editorRef.current, placeholder, label);
+            },
+            onCompleting: () => {
+              const label = t("editor.uploadState.confirmingUpload");
+              setUploadProgressText(label);
+              if (placeholder) updateImageUploadPlaceholder(editorRef.current, placeholder, label);
+            },
+          });
           if (resource.kind === "image") {
             imageReadiness.push(waitForImageSourceReady(resource.url));
+          }
+          if (!isDesktopResourceRuntime() && uploadFile.size > MAX_SINGLE_REQUEST_UPLOAD_BYTES) {
+            setUploadConfirmedLabel(t("editor.uploadState.uploadConfirmed"));
+            if (uploadConfirmedTimerRef.current) window.clearTimeout(uploadConfirmedTimerRef.current);
+            uploadConfirmedTimerRef.current = window.setTimeout(() => setUploadConfirmedLabel(null), 3500);
           }
           return resource;
         });
@@ -1205,9 +1283,11 @@ const RichEditorPane = ({
 
         const failures = results.filter((result) => result.status === "rejected");
         failures.forEach((result) => console.error("[editor] Attachment upload failed", result.reason));
+        setUploadProgressText(null);
         setImageUploadState(failures.length > 0 ? "error" : "idle");
       } catch (error) {
         console.error("[editor] Attachment insertion failed", error);
+        setUploadProgressText(null);
         setImageUploadState("error");
       } finally {
         resumeDesktopSync?.();
@@ -1254,6 +1334,7 @@ const RichEditorPane = ({
       }),
       slashCommandExtensionRef.current,
       noteLinkSuggestionExtensionRef.current,
+      createVideoEmbedExtension(() => videoEmbedLabelsRef.current),
     ],
     content: memo
       ? resolveMemoContentDoc(memo.contentJson, memo.contentMarkdown, memo)
@@ -1344,10 +1425,10 @@ const RichEditorPane = ({
         }
 
         const href = target.getAttribute("href");
-        const memoId = parseMemoLinkHref(href);
+        const memoTarget = parseMemoLinkTarget(href);
         event.preventDefault();
-        if (memoId) {
-          onOpenMemo?.(memoId);
+        if (memoTarget) {
+          onOpenMemo?.(memoTarget.memoId, { heading: memoTarget.heading });
         } else if (href) {
           window.open(target.href, "_blank", "noopener,noreferrer");
         }
@@ -1358,7 +1439,15 @@ const RichEditorPane = ({
         const files = getResourceFilesFromDataTransfer(event.clipboardData);
 
         if (files.length === 0) {
-          return pasteBlockMarkdown(view, event.clipboardData);
+          return pasteVideoUrl(view, event.clipboardData) || pasteBlockMarkdown(view, event.clipboardData);
+        }
+
+        // Spreadsheets attach a picture of the copied cells. Paste the cells.
+        const copiedCells = getClipboardTableOverFiles(event.clipboardData, files);
+        if (copiedCells === "table") return false;
+        if (copiedCells === "single-cell") {
+          const text = event.clipboardData?.getData("text/plain").replace(/[\r\n]+$/, "");
+          return text ? view.pasteText(text) : false;
         }
 
         event.preventDefault();
@@ -1476,7 +1565,7 @@ const RichEditorPane = ({
   }, [effectiveReadOnly, queryClient, uploadEditorResource]);
 
 
-  const insertMemoLink = useCallback((target: MemoSummary) => {
+  const insertMemoLink = useCallback((target: MemoSummary, heading?: string | null) => {
     if (!isEditorReady(editor) || effectiveReadOnly || target.id === memo?.id) {
       return;
     }
@@ -1488,8 +1577,8 @@ const RichEditorPane = ({
       .focus()
       .insertContent({
         type: "text",
-        text: selectedText || getMemoDisplayTitle(target.title, t("common.untitledMemo")),
-        marks: [{ type: "link", attrs: { href: createMemoLinkHref(target.id), class: "rtnote-note-link" } }],
+        text: selectedText || formatNoteHeadingLinkText(getMemoDisplayTitle(target.title, t("common.untitledMemo")), heading),
+        marks: [{ type: "link", attrs: { href: createMemoLinkHref(target.id, heading), class: "rtnote-note-link" } }],
       })
       .run();
     setNoteLinkPickerOpen(false);
@@ -1662,6 +1751,31 @@ const RichEditorPane = ({
     [editor, effectiveReadOnly, markdownSource, useMarkdownSourceEditor]
   );
 
+  const insertLinkCard = useCallback(async (
+    { href, text }: { href: string; text: string },
+    signal: AbortSignal,
+  ) => {
+    // The key follows a new note from its local id to its server id.
+    const { instanceKey } = editorInstanceMemoIdentityRef.current;
+    // Without a preview (offline, an older server, a page that refuses) the card shows the address.
+    const preview = parseExternalVideoUrl(href)
+      ? null
+      : await api.previewLink(href, signal).then((result) => result.preview, () => null);
+    if (
+      signal.aborted
+      || editorInstanceMemoIdentityRef.current.instanceKey !== instanceKey
+      || !isEditorReady(editor)
+      || !editor.isEditable
+    ) return;
+    const card = createLinkCard(href, text, preview);
+    if (!card) return;
+    if (editor.isActive("link")) editor.chain().focus().extendMarkRange("link").run();
+    const { from, to } = editor.state.selection;
+    // Without the meta, a site name such as "example.com" would become a second link.
+    editor.chain().focus().insertContentAt({ from, to }, [card, { type: "paragraph" }])
+      .setMeta("preventAutolink", true).run();
+  }, [editor]);
+
   const removeExternalLink = useCallback(() => {
     if (!isEditorReady(editor) || effectiveReadOnly) {
       return;
@@ -1799,12 +1913,12 @@ const RichEditorPane = ({
 
   const handleEditorClickCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     const noteLink = getNoteLinkFromEventTarget(event.target);
-    const memoId = parseMemoLinkHref(noteLink?.getAttribute("href"));
-    if (shouldOpenInternalNoteLink(event, memoId)) {
+    const memoTarget = parseMemoLinkTarget(noteLink?.getAttribute("href"));
+    if (memoTarget && shouldOpenInternalNoteLink(event, memoTarget.memoId)) {
       event.preventDefault();
       event.stopPropagation();
       setNoteLinkHintPosition(null);
-      onOpenMemo?.(memoId as string);
+      onOpenMemo?.(memoTarget.memoId, { heading: memoTarget.heading });
       return;
     }
 
@@ -2019,7 +2133,14 @@ const RichEditorPane = ({
       || !isEditorReady(editor)
     ) return;
     handledPluginNavigationRequestRef.current = pluginNavigationRequest.id;
-    openNoteSearchWithQuery(pluginNavigationRequest.search);
+    if (pluginNavigationRequest.search) openNoteSearchWithQuery(pluginNavigationRequest.search);
+    const heading = pluginNavigationRequest.heading;
+    if (!heading) return;
+    const memoId = memo.id;
+    // A missing heading leaves the note open at the top.
+    window.requestAnimationFrame(() => {
+      if (memoRef.current?.id === memoId && isEditorReady(editor)) scrollEditorToHeadingAnchor(editor.view, heading);
+    });
   }, [editor, hydratedEditorMemoId, memo?.id, openNoteSearchWithQuery, pluginNavigationRequest]);
 
   useEffect(() => {
@@ -3638,8 +3759,8 @@ const RichEditorPane = ({
       : imageUploadState === "compressing"
         ? t("editor.uploadState.compressing")
         : imageUploadState === "uploading"
-          ? t("editor.uploadState.uploading")
-          : null;
+          ? uploadProgressText ?? t("editor.uploadState.uploading")
+          : uploadConfirmedLabel;
 
   const mobileStatusLabel = imageUploadLabel ?? saveLabel;
   const mobileStatusClassName =
@@ -3807,6 +3928,10 @@ const RichEditorPane = ({
     && !useMobilePlainTextEditor
     && !useMarkdownSourceEditor
     && !phonePreviewOpen;
+  const showCompactDocumentOutline = !showDocumentOutline
+    && !useMobilePlainTextEditor
+    && !useMarkdownSourceEditor
+    && !phonePreviewOpen;
   const outlineReservesSpace = showDocumentOutline && !editorOutlineCollapsed;
   const compactEditorReadingGutter = shouldCompactEditorReadingGutter({
     desktopColumn: isDesktopColumn,
@@ -3836,6 +3961,7 @@ const RichEditorPane = ({
         showTextField={externalLinkDraft.showTextField}
         canRemove={externalLinkDraft.canRemove}
         onApply={applyExternalLink}
+        onInsertCard={useMarkdownSourceEditor || useMobilePlainTextEditor ? undefined : insertLinkCard}
         onRemove={removeExternalLink}
       />
       <MathFormulaDialog
@@ -3877,6 +4003,8 @@ const RichEditorPane = ({
           onQueryChange={setNoteLinkQuery}
           onClose={() => setNoteLinkPickerOpen(false)}
           onInsert={insertMemoLink}
+          loadHeadings={loadNoteHeadings}
+          headingLabels={noteHeadingLabels}
         />
       )}
       <header className="shrink-0 border-b border-[var(--workspace-divider)] bg-transparent">
@@ -4011,20 +4139,24 @@ const RichEditorPane = ({
               <span className="hidden shrink-0 whitespace-nowrap text-xs tabular-nums text-slate-400 sm:inline">
                 {t("editor.characterCount", { count: characterCount })}
               </span>
-            {imageUploadState !== "idle" && (
+            {(imageUploadState !== "idle" || Boolean(uploadConfirmedLabel)) && (
               <span
                 className={cn(
                   "hidden rounded-md px-2 py-1 text-xs font-medium md:inline-flex",
                   imageUploadState === "error"
                     ? "bg-rose-50 text-rose-700"
-                    : "bg-slate-100 text-slate-700"
+                    : imageUploadState === "idle" && uploadConfirmedLabel
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-slate-100 text-slate-700"
                 )}
               >
                 {imageUploadState === "error"
                   ? t("editor.uploadState.fileFailed")
                   : imageUploadState === "compressing"
                     ? t("editor.uploadState.imageCompressing")
-                    : t("editor.uploadState.fileUploading")}
+                    : imageUploadState === "uploading"
+                      ? uploadProgressText ?? t("editor.uploadState.fileUploading")
+                      : uploadConfirmedLabel}
               </span>
             )}
             <IconTooltip label={saveStatusReason ? `${saveStatusLabel}. ${saveStatusReason}` : saveStatusLabel}>
@@ -4068,6 +4200,15 @@ const RichEditorPane = ({
             </div>
             <MemoEditorToolbarDivider className="mx-0.5 hidden h-4 sm:block" />
             <div className="flex items-center gap-0.5">
+            {showCompactDocumentOutline && memo && hydratedEditorMemoId === memo.id && (
+              <EditorOutlineDrawer
+                key={`drawer-${memo.id}`}
+                memoId={memo.id}
+                editingMemoIdRef={editingMemoIdRef}
+                editor={editor}
+                scrollContainer={editorScrollContainer}
+              />
+            )}
             <MemoEditorFocusModeButton
               desktopFocusMode={desktopFocusMode}
               onToggleDesktopFocusMode={onToggleDesktopFocusMode}

@@ -89,3 +89,5 @@ export * from "./poster-operations";
 export * from "./infographic-operations";
 
 export * from "./resource-media";
+export * from "./video-embed";
+export * from "./bookmark-card";

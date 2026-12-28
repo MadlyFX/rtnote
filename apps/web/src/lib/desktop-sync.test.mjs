@@ -1427,4 +1427,65 @@ describe("desktop staged resource cleanup safeguards", () => {
       console.error = previousConsoleError;
     }
   });
+
+  test("resumes a staged upload, saves its session and reports progress", async () => {
+    const progressEvents = [];
+    const sessionWrites = [];
+    const receivedSources = [];
+    const stagedBig = {
+      id: "stage-big",
+      memoId: "memo-1",
+      name: "archive.zip",
+      type: "application/zip",
+      size: 10,
+      uploadSession: { uploadId: "upload_prev", resourceId: "res_prev", uploadedBytes: 5, byteSize: 10 },
+    };
+    await runWithDesktopSidecar({
+      staged: [stagedBig],
+      queue: [{
+        id: 1,
+        version: 1,
+        kind: "memo.update",
+        entityId: "memo-1",
+        payload: { memoId: "memo-1", expectedRevision: 2, expectedContentHash: "cloud-2", title: "", tags: [], contentMarkdown: "[file](rtnote-staged://stage-big)" },
+      }],
+      localMemos: { "memo-1": { id: "memo-1", contentMarkdown: "[file](/api/v1/resources/res_prev/blob)", contentJson: { type: "doc", content: [] } } },
+      bridge: {
+        recordStagedResourceUploadSession: async (id, session) => {
+          sessionWrites.push([id, session]);
+          return { id, uploadSession: session };
+        },
+      },
+      api: {
+        uploadMemoResourceParts: async (_memoId, source) => {
+          receivedSources.push(source.resume.session);
+          await source.resume.onDiscarded();
+          await source.resume.onCreated({ uploadId: "upload_new", resourceId: "res_prev" });
+          source.onPartUploaded?.(10, 10);
+          source.onCompleting?.();
+          return { resource: { id: "res_prev", url: "/api/v1/resources/res_prev/blob" } };
+        },
+        createMemoEditSession: async () => ({ editSession: { id: "session", baseRevision: 2, baseContentHash: "cloud-2" } }),
+        updateMemo: async (memoId, input) => ({ memo: { id: memoId, contentMarkdown: input.contentMarkdown } }),
+        ...quietPull,
+      },
+    }, async (state) => {
+      const originalDispatch = globalThis.window.dispatchEvent;
+      globalThis.window.dispatchEvent = (event) => {
+        if (event.type === "rtnote:staged-upload-progress") {
+          progressEvents.push(event.detail);
+        }
+        return originalDispatch(event);
+      };
+      const result = await syncDesktopData();
+      expect(result.failed).toBe(0);
+      expect(receivedSources).toEqual([{ uploadId: "upload_prev", resourceId: "res_prev", uploadedBytes: 5, byteSize: 10 }]);
+      expect(sessionWrites).toEqual([
+        ["stage-big", null],
+        ["stage-big", { uploadId: "upload_new", resourceId: "res_prev", uploadedBytes: 0, byteSize: 10 }],
+      ]);
+      expect(progressEvents.map((e) => e.phase)).toEqual(["uploading", "uploading", "completing", "confirmed"]);
+      expect(state.aliasesRecorded).toEqual([["stage-big", "/api/v1/resources/res_prev/blob"]]);
+    });
+  });
 });

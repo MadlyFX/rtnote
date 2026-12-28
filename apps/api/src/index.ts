@@ -80,12 +80,15 @@ import { registerAuthRoutes } from "./auth-routes";
 import { registerApiTokenRoutes } from "./api-token-routes";
 import { isPublicOAuthPath, registerMcpOAuthRoutes } from "./mcp-oauth-routes";
 import { registerObjectStorageRoutes } from "./object-storage-routes";
+import { registerLinkPreviewRoutes } from "./link-preview-routes";
 import { registerPluginCapabilityRoutes } from "./plugin-capability-routes";
 import { registerTranscriptionRoutes } from "./transcription-routes";
 import { registerResourceRoutes } from "./resource-routes";
 import {
   abortResourceUpload,
   completeResourceUpload,
+  discardAllResourceUploads,
+  getResourceUploadStatus,
   initiateResourceRestoreUpload,
   initiateResourceUpload,
   uploadResourcePart,
@@ -399,6 +402,7 @@ registerTranscriptionRoutes(app, {
   isDemoMode: (...args) => isDemoMode(...args),
 });
 registerPluginCapabilityRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerLinkPreviewRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 
 registerApiTokenRoutes(app, {
   sha256: (...args) => sha256(...args),
@@ -472,6 +476,7 @@ registerResourceRoutes(app, {
   getMemoDetail: (...args) => getMemoDetail(...args),
   getResourceRow: (...args) => getResourceRow(...args),
   initiateResourceUpload: (...args) => initiateResourceUpload(...args),
+  getResourceUploadStatus: (...args) => getResourceUploadStatus(...args),
   uploadResourcePart: (...args) => uploadResourcePart(...args),
   completeResourceUpload: (...args) => completeResourceUpload(...args),
   abortResourceUpload: (...args) => abortResourceUpload(...args),
@@ -1024,6 +1029,7 @@ const resetDemoData = async (
     );
     const resourceRows = await db.prepare(`SELECT object_key, storage_config_id FROM resources`).all<{ object_key: string; storage_config_id: string }>();
     await deleteStoredObjects(env, resourceRows.results);
+    await discardAllResourceUploads(env);
 
     const resetStatements: D1PreparedStatement[] = [
       db.prepare(`DELETE FROM mobile_sync_changes`),

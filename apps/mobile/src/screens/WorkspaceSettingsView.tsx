@@ -110,9 +110,11 @@ export const SettingsView = ({
   onLocalePreferenceChange,
   onShowDescendantNotesChange,
   onSignOut,
+  onTapBodyToEditChange,
   onVoiceMemoMaxDurationChange,
   showDescendantNotes,
   showDescendantNotesSaveFailed,
+  tapBodyToEditEnabled,
   voiceMemoMaxDuration,
   startupNotebook,
 }: {
@@ -124,9 +126,11 @@ export const SettingsView = ({
   onLocalePreferenceChange: (locale: MobileLocaleMode) => void;
   onShowDescendantNotesChange: (enabled: boolean) => void;
   onSignOut: () => void;
+  onTapBodyToEditChange: (enabled: boolean) => void;
   onVoiceMemoMaxDurationChange: (minutes: VoiceMemoMaxDurationMinutes) => void;
   showDescendantNotes: boolean;
   showDescendantNotesSaveFailed: boolean;
+  tapBodyToEditEnabled: boolean;
   voiceMemoMaxDuration: VoiceMemoMaxDurationMinutes;
   startupNotebook: {
     preference: StartupNotebookPreference | null;
@@ -308,6 +312,17 @@ export const SettingsView = ({
                 </View>
                 <View style={styles.settingsSwitchStart}>
                   <Switch accessibilityLabel={translate("Show notes from sub-notebooks in parent notebooks")} onValueChange={onShowDescendantNotesChange} value={showDescendantNotes} />
+                </View>
+              </View>
+            </View>
+            <View style={styles.settingsContentRow}>
+              <View style={styles.preferenceStack}>
+                <View style={styles.preferenceText}>
+                  <Text style={styles.settingsRowTitle}>Tap body to edit</Text>
+                  <Text style={styles.settingsRowDescription}>When enabled, tapping text or body space in read view enters edit mode at that position. When off, double-tap the body or tap the edit button.</Text>
+                </View>
+                <View style={styles.settingsSwitchStart}>
+                  <Switch accessibilityLabel={translate("Tap note body in read view to start editing")} onValueChange={onTapBodyToEditChange} value={tapBodyToEditEnabled} />
                 </View>
               </View>
             </View>

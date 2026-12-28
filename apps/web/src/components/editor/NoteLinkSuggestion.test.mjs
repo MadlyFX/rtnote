@@ -8,6 +8,7 @@ import {
   insertSuggestedNoteLink,
   createNoteLinkSuggestionExtension,
 } from "./NoteLinkSuggestion.tsx";
+import { buildHeadingOptions } from "./note-link-headings.tsx";
 
 const labels = {
   menu: "Link a note",
@@ -145,5 +146,25 @@ describe("note link suggestion", () => {
 
     expect(editor.getText()).toBe("Untitled note");
     editor.destroy();
+  });
+
+  test("links to a heading with the note and heading as text", () => {
+    ensureTestWindowDom();
+    const editor = new Editor({
+      extensions: [StarterKit],
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "@Project set" }] }] },
+    });
+    insertSuggestedNoteLink({ editor, item: memo({ id: "target" }), heading: "Set up", labels, range: { from: 1, to: 13 } });
+    const [node] = editor.getJSON().content[0].content;
+    expect(node.text).toBe("Project note · Set up");
+    expect(node.marks[0].attrs.href).toBe("/?heading=Set%20up#memo=target");
+    editor.destroy();
+  });
+
+  test("offers the whole note first and filters headings", () => {
+    const headings = [{ level: 1, text: "Intro" }, { level: 2, text: "Set up" }];
+    expect(buildHeadingOptions(headings, "").map((option) => option.heading)).toEqual([null, "Intro", "Set up"]);
+    expect(buildHeadingOptions(headings, "SET").map((option) => option.heading)).toEqual(["Set up"]);
+    expect(buildHeadingOptions(headings, "none").map((option) => option.heading)).toEqual([null]);
   });
 });
