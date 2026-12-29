@@ -163,8 +163,8 @@ export const NoteWindowApp = ({ memoId }: { memoId: string }) => {
     bridge?.notifyNoteWindowSaved?.();
   }, [bridge, localDataScope, queryClient]);
 
-  const openInMainWindow = useCallback((targetMemoId: string) => {
-    void bridge?.openMemoInMainWindow?.(targetMemoId);
+  const openInMainWindow = useCallback((targetMemoId: string, options?: { heading?: string | null }) => {
+    void bridge?.openMemoInMainWindow?.(targetMemoId, options?.heading ?? undefined);
   }, [bridge]);
 
   const handleDeleted = useCallback(async (deletedMemoId: string) => {

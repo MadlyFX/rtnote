@@ -5,13 +5,13 @@ RTNote supports importing notes from other products directly. Two methods are av
 
 ---
 
-## 1. Native One-Click Import (Evernote / Obsidian / Joplin / Word)
+## 1. Native One-Click Import (Markdown / Notion / Evernote / Obsidian / Joplin / Word)
 
 Operate directly in RTNote Web or Desktop without CLI commands or MCP setup.
 
 ### Step 1: Open the Import Entrance
 
-Go to **Settings → Backup & Import → Import from Other Apps**, then click **Start Import**.
+Go to **Settings → Backup & Import → Import notes**, then click **Start Import**. To import Markdown into one notebook, you can also open that notebook's menu and choose **Import Markdown**.
 
 ![Import from other apps entrance](assets/best-practices/original-image/import-from-other-note/import-in-setting.png)
 
@@ -21,6 +21,17 @@ Select your source platform in the dialog, then drag and drop or browse files:
 
 ![Import dialog and source selection](assets/best-practices/original-image/import-from-other-note/import-dialog.png)
 
+- **Markdown**:
+  - Choose one `.md` or `.markdown` file, or a whole folder. Subfolders become notebooks; you choose whether the selected folder itself becomes one too.
+  - Links between the files become note links. Local images and attached files are uploaded; a missing, empty or oversized one is listed and its original link is kept.
+  - Titles, tags and dates come from front matter. Notes without a date get the import time.
+  - Importing the same folder again skips the notes that an earlier import finished, and leaves your edits to them alone. A note is recognised by its path inside the selected folder plus its content, so a file you changed or moved is imported as a new note. Turn off **Skip notes imported before** to import everything again as copies. Notes in the trash are imported again.
+- **Notion**:
+  - In Notion, export as **Markdown & CSV** with subpages and files included, then choose the downloaded ZIP. Large exports that contain several `Part` ZIPs can be chosen as they are. RTNote reads only this file and never connects to your Notion account.
+  - Subpages become notebooks and notes, links between exported pages become note links, and images and files are uploaded. Callouts become quotes.
+  - Databases: each row that has a page becomes a note. The CSV itself is kept as an attachment; relations, formulas and views are not recreated.
+  - Notion exports contain no dates, so notes get the import time.
+  - Importing a newer export skips pages that have not changed, as described for Markdown above. A page is recognised by its Notion ID and content.
 - **Evernote**:
   - Right-click a notebook in the desktop client and choose **Export Notebook...** to export as `.enex` (ensure tags and timestamps are checked).
   - Supports single/multiple `.enex` files, folders containing ENEX files, or bundled `.zip` archives.
@@ -44,7 +55,7 @@ Select your source platform in the dialog, then drag and drop or browse files:
 
 ---
 
-## 2. AI Agent Import (Notion / Memos, etc.)
+## 2. AI Agent Import (Memos, Notion databases, etc.)
 
 For platforms without a built-in GUI parser, use RTNote's Remote MCP with your AI assistant (Claude Code, Cursor, Codex, etc.) via a single prompt.
 

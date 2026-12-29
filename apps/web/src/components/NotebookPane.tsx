@@ -50,6 +50,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NotebookTreeItem } from "./NotebookTreeItem";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { STAGED_UPLOAD_PROGRESS_EVENT, type StagedUploadProgress } from "@/lib/staged-upload-progress";
+import { formatBytes } from "@/lib/format-bytes";
 import { cn } from "@/lib/utils";
 import { useShowDescendantNotesPreference } from "@/lib/descendant-notes-preference";
 import { BETA_BADGE_CLASSNAME } from "@/lib/workspace-ui";
@@ -68,7 +70,6 @@ import {
   writeNotebookTreeCollapsedIdsPreference,
   writeNotebookSortPreference,
 } from "@/lib/app-helpers";
-import type { RTNoteRepository } from "@/lib/repository";
 import type { RTNotePluginHost } from "@/lib/plugins/plugin-host";
 import { statusSettleMotion } from "@/lib/motion";
 import { DesktopUpdateNotice } from "./DesktopUpdateNotice";
@@ -462,8 +463,48 @@ const SyncStatusBar = ({
 }) => {
   const { t } = useTranslation();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [stagedUpload, setStagedUpload] = useState<StagedUploadProgress | null>(null);
+  const [confirmedFilename, setConfirmedFilename] = useState<string | null>(null);
+
+  useEffect(() => {
+    let confirmedTimer: number | null = null;
+    const handleProgress = (event: Event) => {
+      const { detail } = event as CustomEvent<StagedUploadProgress>;
+      if (detail.phase === "confirmed") {
+        setStagedUpload(null);
+        setConfirmedFilename(detail.filename);
+        if (confirmedTimer !== null) window.clearTimeout(confirmedTimer);
+        confirmedTimer = window.setTimeout(() => {
+          setConfirmedFilename(null);
+        }, 4000);
+        return;
+      }
+      if (detail.phase === "error") {
+        setStagedUpload(null);
+        return;
+      }
+      setConfirmedFilename(null);
+      setStagedUpload(detail);
+    };
+    window.addEventListener(STAGED_UPLOAD_PROGRESS_EVENT, handleProgress);
+    return () => {
+      window.removeEventListener(STAGED_UPLOAD_PROGRESS_EVENT, handleProgress);
+      if (confirmedTimer !== null) window.clearTimeout(confirmedTimer);
+    };
+  }, []);
+
   const hasQueuedWork = summary.total > 0;
-  const label = getSyncStatusLabel(summary, isOnline, isSyncing, t);
+  const label = stagedUpload?.phase === "uploading"
+    ? t("notebookPane.sync.uploadingProgress", {
+        uploaded: formatBytes(stagedUpload.uploadedBytes),
+        total: formatBytes(stagedUpload.totalBytes),
+        percent: Math.min(100, Math.round((stagedUpload.uploadedBytes / Math.max(1, stagedUpload.totalBytes)) * 100)),
+      })
+    : stagedUpload?.phase === "completing"
+      ? t("notebookPane.sync.confirmingUpload")
+      : confirmedFilename && isOnline && summary.conflict === 0 && !hasQueuedWork && !isSyncing
+        ? t("notebookPane.sync.uploadConfirmed", { filename: confirmedFilename })
+        : getSyncStatusLabel(summary, isOnline, isSyncing, t);
   const statusClassName = !isOnline
     ? "border-slate-200 bg-slate-50 text-slate-600"
     : summary.conflict > 0
@@ -476,10 +517,11 @@ const SyncStatusBar = ({
     <div
       className={cn("flex h-8 items-center gap-2 rounded-md border px-3 transition-all duration-200", statusClassName)}
       role="status"
-      aria-live="polite"
+      // Screen readers hear that an upload finished, not every part of it.
+      aria-live={stagedUpload?.phase === "uploading" ? "off" : "polite"}
     >
       <m.span
-        key={label}
+        key={stagedUpload ? "uploading" : label}
         className="flex h-4 w-4 shrink-0 items-center justify-center"
         aria-hidden="true"
         {...statusSettleMotion}
@@ -488,7 +530,7 @@ const SyncStatusBar = ({
           <CloudOff className="h-4 w-4" />
         ) : summary.conflict > 0 ? (
           <AlertTriangle className="h-4 w-4" />
-        ) : hasQueuedWork || isSyncing ? (
+        ) : hasQueuedWork || isSyncing || stagedUpload ? (
           <RefreshCw className={cn("h-4 w-4", isSyncing && "animate-spin")} />
         ) : (
           <CheckCircle2 className="h-4 w-4" />
@@ -544,14 +586,17 @@ const SyncStatusBar = ({
 };
 
 export const NotebookPane = ({
-  repository,
+  notebooks,
+  isLoading,
   user,
   view,
   selectedNotebookId,
   onSelect,
   onCreateNotebook,
   onRenameNotebook,
+  onImportMarkdown,
   onEditNotebookAppearance,
+  onToggleAllNotes,
   onDeleteNotebook,
   onMoveNotebook,
   onMoveMemos,
@@ -579,14 +624,17 @@ export const NotebookPane = ({
   onToggleCollapsed,
   collapseShortcutLabel,
 }: {
-  repository: RTNoteRepository;
+  notebooks: Notebook[];
+  isLoading: boolean;
   user: AuthUser | null;
   view: string;
   selectedNotebookId: string | null;
   onSelect: (notebookId: string) => void;
   onCreateNotebook: (parentId?: string | null) => void;
   onRenameNotebook: (notebook: Notebook) => void;
+  onImportMarkdown: (notebookId: string) => void;
   onEditNotebookAppearance: (notebook: Notebook) => void;
+  onToggleAllNotes: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
   onMoveNotebook: (notebookId: string, targetNotebookId: string, position: NotebookDropPosition) => void;
   onMoveMemos: (memoIds: string[], targetNotebookId: string) => void;
@@ -692,13 +740,6 @@ export const NotebookPane = ({
     notebookDragScrollFrameRef.current = window.requestAnimationFrame(tick);
   };
 
-  const notebooksQuery = useQuery({
-    queryKey: ["notebooks"],
-    queryFn: () => repository.listNotebooks(),
-    networkMode: "offlineFirst",
-  });
-
-  const notebooks = notebooksQuery.data?.notebooks ?? [];
   const notebookSortOptions = useMemo(() => getNotebookSortOptions(t), [t]);
   const notebookSharesQuery = useQuery({
     queryKey: ["notebook-shares", getConfiguredDesktopApiBaseUrl(), user?.id],
@@ -709,7 +750,6 @@ export const NotebookPane = ({
   });
   const sharedNotebookIds = useMemo(() => new Set(notebookSharesQuery.data?.shares.map(share => share.notebookId) ?? []), [notebookSharesQuery.data]);
   const tree = useMemo(() => buildNotebookTree(notebooks, getNotebookSortComparator(notebookSortMode)), [notebooks, notebookSortMode]);
-  const isLoading = notebooksQuery.isLoading;
   const activeNotebookSortLabel = notebookSortOptions.find((option) => option.value === notebookSortMode)?.label ?? t("options.notebookSort.nameAsc");
 
   useEffect(() => {
@@ -955,7 +995,9 @@ export const NotebookPane = ({
                 onSelect={onSelect}
                 onCreateNotebook={onCreateNotebook}
                 onRenameNotebook={onRenameNotebook}
+                onImportMarkdown={onImportMarkdown}
               onEditNotebookAppearance={onEditNotebookAppearance}
+              onToggleAllNotes={onToggleAllNotes}
                 onDeleteNotebook={onDeleteNotebook}
                 onMoveNotebook={handleMoveNotebook}
                 onMoveMemos={onMoveMemos}

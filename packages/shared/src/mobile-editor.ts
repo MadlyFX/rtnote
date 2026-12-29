@@ -1,4 +1,6 @@
-import type { Editor } from "@tiptap/core";
+import type { ChainedCommands, Editor } from "@tiptap/core";
+import type {} from "@tiptap/extension-details";
+import type {} from "@tiptap/extension-table";
 import { EditorState } from "@tiptap/pm/state";
 import type { ImageWidthPresetId } from "./image-display";
 import { ATTACHMENT_TEXT_PREFIX } from "./rtnote-legacy-values";
@@ -14,11 +16,18 @@ export type MobileEditorToolbarActionId =
   | "image"
   | "voiceMemo"
   | "bold"
+  | "heading1"
+  | "heading2"
+  | "heading3"
   | "bulletList"
+  | "orderedList"
   | "taskList"
   | "increaseListIndent"
   | "decreaseListIndent"
   | "blockquote"
+  | "codeBlock"
+  | "table"
+  | "details"
   | "horizontalRule"
   | "format";
 
@@ -28,6 +37,13 @@ export const MOBILE_EDITOR_ACTIVE_FLAGS = {
   bulletList: 8,
   blockquote: 16,
   format: 32,
+  heading1: 64,
+  heading2: 128,
+  heading3: 256,
+  orderedList: 512,
+  codeBlock: 1024,
+  table: 2048,
+  details: 4096,
 } as const;
 
 export const MOBILE_EDITOR_TOOLBAR_ACTIONS = [
@@ -36,11 +52,18 @@ export const MOBILE_EDITOR_TOOLBAR_ACTIONS = [
   { id: "image", activeFlag: 0 },
   { id: "voiceMemo", activeFlag: 0 },
   { id: "bold", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.bold },
+  { id: "heading1", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.heading1 },
+  { id: "heading2", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.heading2 },
+  { id: "heading3", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.heading3 },
   { id: "bulletList", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.bulletList },
+  { id: "orderedList", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.orderedList },
   { id: "taskList", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.taskList },
   { id: "increaseListIndent", activeFlag: 0 },
   { id: "decreaseListIndent", activeFlag: 0 },
   { id: "blockquote", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.blockquote },
+  { id: "codeBlock", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.codeBlock },
+  { id: "table", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.table },
+  { id: "details", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.details },
   { id: "horizontalRule", activeFlag: 0 },
   { id: "format", activeFlag: MOBILE_EDITOR_ACTIVE_FLAGS.format },
 ] as const satisfies ReadonlyArray<{
@@ -51,6 +74,8 @@ export const MOBILE_EDITOR_TOOLBAR_ACTIONS = [
 export type MobileEditorCopy = {
   placeholder: string;
   toolbar: string;
+  /** Name of the list that opens when "/" is typed. */
+  slashMenu: string;
   actions: Record<MobileEditorToolbarActionId, string>;
   imageScale: string;
   imageSizes: Record<ImageWidthPresetId, string>;
@@ -86,6 +111,7 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
   "en-US": {
     placeholder: "Start writing...",
     toolbar: "Editor toolbar",
+    slashMenu: "Insert block",
     actions: {
       undo: "Undo",
       redo: "Redo",
@@ -98,6 +124,13 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
       decreaseListIndent: "Decrease list level (Shift + Tab)",
       blockquote: "Quote",
       horizontalRule: "Horizontal rule",
+      heading1: "Heading 1",
+      heading2: "Heading 2",
+      heading3: "Heading 3",
+      orderedList: "Ordered list",
+      codeBlock: "Code block",
+      table: "Table",
+      details: "Toggle section",
       format: "Format",
     },
     imageScale: "Image display size",
@@ -135,6 +168,7 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
   pl: {
     placeholder: "Zacznij pisać...",
     toolbar: "Pasek narzędzi edytora",
+    slashMenu: "Wstaw blok",
     actions: {
       undo: "Cofnij",
       redo: "Ponów",
@@ -147,6 +181,13 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
       decreaseListIndent: "Zmniejsz poziom listy (Shift + Tab)",
       blockquote: "Cytat",
       horizontalRule: "Linia pozioma",
+      heading1: "Nagłówek 1",
+      heading2: "Nagłówek 2",
+      heading3: "Nagłówek 3",
+      orderedList: "Lista numerowana",
+      codeBlock: "Blok kodu",
+      table: "Tabela",
+      details: "Sekcja rozwijana",
       format: "Formatowanie",
     },
     imageScale: "Rozmiar wyświetlania obrazu",
@@ -183,6 +224,7 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
   ru: {
     placeholder: "Начните запись...",
     toolbar: "Панель редактора",
+    slashMenu: "Вставить блок",
     actions: {
       undo: "Отменить",
       redo: "Повторить",
@@ -195,6 +237,13 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
       decreaseListIndent: "Уменьшить уровень списка (Shift + Tab)",
       blockquote: "Цитата",
       horizontalRule: "Горизонтальная линия",
+      heading1: "Заголовок 1",
+      heading2: "Заголовок 2",
+      heading3: "Заголовок 3",
+      orderedList: "Нумерованный список",
+      codeBlock: "Блок кода",
+      table: "Таблица",
+      details: "Сворачиваемый блок",
       format: "Формат",
     },
     imageScale: "Размер изображения",
@@ -231,6 +280,7 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
   es: {
     placeholder: "Empieza a escribir...",
     toolbar: "Barra de herramientas del editor",
+    slashMenu: "Insertar bloque",
     actions: {
       undo: "Deshacer",
       redo: "Rehacer",
@@ -243,6 +293,13 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
       decreaseListIndent: "Disminuir sangría (Mayús + Tab)",
       blockquote: "Cita",
       horizontalRule: "Línea horizontal",
+      heading1: "Título 1",
+      heading2: "Título 2",
+      heading3: "Título 3",
+      orderedList: "Lista numerada",
+      codeBlock: "Bloque de código",
+      table: "Tabla",
+      details: "Bloque desplegable",
       format: "Formato",
     },
     imageScale: "Tamaño de la imagen",
@@ -279,6 +336,7 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
   de: {
     placeholder: "Beginnen Sie mit dem Schreiben...",
     toolbar: "Editor-Symbolleiste",
+    slashMenu: "Block einfügen",
     actions: {
       undo: "Rückgängig",
       redo: "Wiederholen",
@@ -291,6 +349,13 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
       decreaseListIndent: "Einzug verkleinern (Umschalt + Tab)",
       blockquote: "Zitat",
       horizontalRule: "Trennlinie",
+      heading1: "Überschrift 1",
+      heading2: "Überschrift 2",
+      heading3: "Überschrift 3",
+      orderedList: "Nummerierte Liste",
+      codeBlock: "Codeblock",
+      table: "Tabelle",
+      details: "Aufklappbarer Block",
       format: "Format",
     },
     imageScale: "Bildgröße",
@@ -327,6 +392,7 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
   fr: {
     placeholder: "Commencez à écrire...",
     toolbar: "Barre d'outils de l'éditeur",
+    slashMenu: "Insérer un bloc",
     actions: {
       undo: "Annuler",
       redo: "Rétablir",
@@ -339,6 +405,13 @@ const MOBILE_EDITOR_COPY: Record<MobileEditorLocale, MobileEditorCopy> = {
       decreaseListIndent: "Diminuer le retrait (Maj + Tab)",
       blockquote: "Citation",
       horizontalRule: "Ligne horizontale",
+      heading1: "Titre 1",
+      heading2: "Titre 2",
+      heading3: "Titre 3",
+      orderedList: "Liste numérotée",
+      codeBlock: "Bloc de code",
+      table: "Tableau",
+      details: "Bloc repliable",
       format: "Mise en forme",
     },
     imageScale: "Taille de l'image",
@@ -435,3 +508,79 @@ export const getMobileEditorInputAttributes = (className: string): Record<string
   inputmode: "text",
   spellcheck: "true",
 });
+
+type MobileInsertActionId = Exclude<
+  MobileEditorToolbarActionId,
+  "undo" | "redo" | "image" | "voiceMemo" | "format"
+>;
+
+/** Adds the block or mark command behind a toolbar button or "/" command to a chain. */
+export const chainMobileBlockAction = (
+  chain: ChainedCommands,
+  actionId: MobileInsertActionId,
+  listItemType: "listItem" | "taskItem" = "listItem",
+): ChainedCommands => {
+  switch (actionId) {
+    case "bold":
+      return chain.toggleBold();
+    case "heading1":
+      return chain.toggleHeading({ level: 1 });
+    case "heading2":
+      return chain.toggleHeading({ level: 2 });
+    case "heading3":
+      return chain.toggleHeading({ level: 3 });
+    case "bulletList":
+      return chain.toggleBulletList();
+    case "orderedList":
+      return chain.toggleOrderedList();
+    case "taskList":
+      return chain.toggleTaskList();
+    case "increaseListIndent":
+      return chain.sinkListItem(listItemType);
+    case "decreaseListIndent":
+      return chain.liftListItem(listItemType);
+    case "blockquote":
+      return chain.toggleBlockquote();
+    case "codeBlock":
+      return chain.toggleCodeBlock();
+    case "table":
+      return chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true });
+    case "details":
+      return chain.setDetails();
+    case "horizontalRule":
+      return chain.setHorizontalRule();
+  }
+};
+
+export const executeMobileBlockAction = (
+  editor: Editor | null | undefined,
+  actionId: MobileInsertActionId,
+): boolean => {
+  if (!editor) return false;
+  // Like the desktop table menu: no table inside a table.
+  if (actionId === "table" && editor.isActive("table")) return false;
+  return chainMobileBlockAction(
+    editor.chain().focus(),
+    actionId,
+    editor.isActive("taskItem") ? "taskItem" : "listItem",
+  ).run();
+};
+
+/** Bit set of MOBILE_EDITOR_ACTIVE_FLAGS for the selection. The Format sheet reports its own state. */
+export const getMobileEditorToolbarActiveState = (editor: Editor | null | undefined): number => {
+  if (!editor) return 0;
+  const flags = MOBILE_EDITOR_ACTIVE_FLAGS;
+  return (
+    (editor.isActive("bold") ? flags.bold : 0) |
+    (editor.isActive("heading", { level: 1 }) ? flags.heading1 : 0) |
+    (editor.isActive("heading", { level: 2 }) ? flags.heading2 : 0) |
+    (editor.isActive("heading", { level: 3 }) ? flags.heading3 : 0) |
+    (editor.isActive("bulletList") ? flags.bulletList : 0) |
+    (editor.isActive("orderedList") ? flags.orderedList : 0) |
+    (editor.isActive("taskList") ? flags.taskList : 0) |
+    (editor.isActive("blockquote") ? flags.blockquote : 0) |
+    (editor.isActive("codeBlock") ? flags.codeBlock : 0) |
+    (editor.isActive("table") ? flags.table : 0) |
+    (editor.isActive("details") ? flags.details : 0)
+  );
+};

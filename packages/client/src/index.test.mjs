@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { ApiRequestError, createRTNoteClient } from "./index.ts";
 
@@ -361,6 +362,148 @@ describe("RTNote client HTTP contract", () => {
     expect(parts).toEqual([[0, 255, 37, 80], [68, 70]]);
   });
 
+  describe("resuming an upload", () => {
+    const FILE = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const md5 = (bytes) => createHash("md5").update(bytes).digest("hex");
+    const part = (partNumber, bytes = FILE) => ({ partNumber, contentMd5: md5(bytes.slice((partNumber - 1) * 4, partNumber * 4)) });
+    const resource = { id: "res_1", memoId: "memo_1", byteSize: 10, url: "/api/v1/resources/res_1/blob" };
+    const session = { uploadId: "upload_1", resourceId: "res_1" };
+    const notFound = (code) => jsonResponse({ error: { code, message: "missing" } }, { status: 404 });
+
+    /** `answer` overrides single requests; the rest behaves like a server without earlier uploads. */
+    const start = (answer = () => undefined, { resumable = true } = {}) => {
+      const calls = [];
+      const client = createRTNoteClient({
+        fetch: async (input, init) => {
+          const call = `${init?.method ?? "GET"} ${String(input).replace(/^.*\/api\/v1/, "")}`;
+          calls.push(call);
+          const response = await answer(call, calls);
+          if (response) return response;
+          if (call === "POST /memos/memo_1/resource-uploads") {
+            return jsonResponse({ upload: {
+              id: "upload_1", resourceId: "res_1", partSize: 4, partCount: 3, byteSize: 10,
+              expiresAt: "2026-12-31T00:00:00.000Z", ...(resumable ? { resumable: true } : {}),
+            } }, { status: 201 });
+          }
+          if (call.startsWith("PUT ")) return jsonResponse({ part: { partNumber: 1, byteSize: 4 } });
+          if (call.endsWith("/complete")) return jsonResponse({ resource }, { status: 201 });
+          if (call.startsWith("DELETE ")) return jsonResponse({ ok: true });
+          return notFound("upload_not_found");
+        },
+      });
+      const events = [];
+      const upload = (resume, bytes = FILE) => client.uploadMemoResourceParts("memo_1", {
+        filename: "big.bin",
+        mimeType: "application/octet-stream",
+        byteSize: bytes.byteLength,
+        readPart: async (from, to) => bytes.slice(from, to),
+        onPartUploaded: (uploaded, total) => events.push(`${uploaded}/${total}`),
+        onCompleting: () => events.push("completing"),
+        ...(resume ? { resume: {
+          onCreated: ({ uploadId }) => { events.push(`created ${uploadId}`); },
+          onDiscarded: () => { events.push("discarded"); },
+          ...resume,
+        } } : {}),
+      });
+      return { calls, events, upload };
+    };
+    const status = (uploadedParts, extra = {}) => jsonResponse({ upload: {
+      ...session, id: "upload_1", memoId: "memo_1", partSize: 4, partCount: 3, byteSize: 10,
+      expiresAt: "2026-12-31T00:00:00.000Z", uploadedParts, uploadedBytes: 4 * uploadedParts.length, ...extra,
+    } });
+
+    test("keeps the session when the connection drops, then sends only the missing parts", async () => {
+      const first = start((call) => { if (call.includes("/parts/2")) throw new TypeError("network dropped"); });
+      await expect(first.upload({})).rejects.toThrow("network dropped");
+      expect(first.calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+      expect(first.events).toEqual(["created upload_1", "4/10"]);
+
+      const second = start((call) => call.startsWith("GET") ? status([part(1)]) : undefined);
+      expect((await second.upload({ session })).resource.id).toBe("res_1");
+      expect(second.calls).toEqual([
+        "GET /resource-uploads/upload_1",
+        `PUT /resource-uploads/upload_1/parts/2?md5=${part(2).contentMd5}`,
+        `PUT /resource-uploads/upload_1/parts/3?md5=${part(3).contentMd5}`,
+        "POST /resource-uploads/upload_1/complete",
+      ]);
+      expect(second.events).toEqual(["4/10", "8/10", "10/10", "completing"]);
+    });
+
+    test("sends a part again when the local file changed or the server has no digest", async () => {
+      const { calls, upload } = start((call) => call.startsWith("GET")
+        ? status([part(1, new Uint8Array(10).fill(9)), { partNumber: 2, contentMd5: null }, part(3)])
+        : undefined);
+      await upload({ session });
+      expect(calls.filter((call) => call.startsWith("PUT")).map((call) => call.split("?")[0])).toEqual([
+        "PUT /resource-uploads/upload_1/parts/1", "PUT /resource-uploads/upload_1/parts/2",
+      ]);
+    });
+
+    test("does not continue a session for another note or file size", async () => {
+      for (const extra of [{ memoId: "memo_2" }, { byteSize: 11 }]) {
+        const { calls, events, upload } = start((call) => call.startsWith("GET") ? status([part(1)], extra) : undefined);
+        await upload({ session });
+        expect(calls.slice(0, 3)).toEqual([
+          "GET /resource-uploads/upload_1", "DELETE /resource-uploads/upload_1", "POST /memos/memo_1/resource-uploads",
+        ]);
+        expect(events.slice(0, 2)).toEqual(["discarded", "created upload_1"]);
+        expect(calls.filter((call) => call.startsWith("PUT"))).toHaveLength(3);
+      }
+    });
+
+    test("finds the resource when only the answer to the completion was lost", async () => {
+      const list = (call) => call === "GET /resources" ? jsonResponse({ resources: [resource] }) : undefined;
+      const sameCall = start((call) => {
+        if (call.endsWith("/complete")) throw new TypeError("network dropped");
+        return list(call);
+      });
+      expect((await sameCall.upload({})).resource.id).toBe("res_1");
+
+      const nextCall = start(list);
+      expect((await nextCall.upload({ session })).resource.id).toBe("res_1");
+      expect(nextCall.calls).toEqual(["GET /resource-uploads/upload_1", "GET /resources"]);
+    });
+
+    test("removes a session the server refuses or can no longer finish", async () => {
+      const refused = start((call) => call.startsWith("PUT")
+        ? jsonResponse({ error: { code: "invalid_upload_part", message: "bad size" } }, { status: 400 }) : undefined);
+      await expect(refused.upload({})).rejects.toThrow("bad size");
+      expect(refused.calls.at(-1)).toBe("DELETE /resource-uploads/upload_1");
+      expect(refused.events.at(-1)).toBe("discarded");
+
+      const broken = start((call) => {
+        if (call === "GET /resource-uploads/upload_1") return status([part(1), part(2), part(3)]);
+        if (call.endsWith("/complete")) return jsonResponse({ error: { code: "internal_error", message: "parts are gone" } }, { status: 500 });
+      });
+      await expect(broken.upload({ session })).rejects.toThrow("parts are gone");
+      expect(broken.calls.at(-1)).toBe("DELETE /resource-uploads/upload_1");
+
+      const busy = start((call) => {
+        if (call === "GET /resource-uploads/upload_1") return status([part(1), part(2), part(3)]);
+        if (call.endsWith("/complete")) return jsonResponse({ error: { code: "upload_completing", message: "busy" } }, { status: 409 });
+      });
+      await expect(busy.upload({ session })).rejects.toThrow("busy");
+      expect(busy.calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+    });
+
+    test("never leaves a session behind on an older server or without a caller that resumes", async () => {
+      const drop = (call) => { if (call.includes("/parts/2")) throw new TypeError("network dropped"); };
+      const oldServer = start(drop, { resumable: false });
+      await expect(oldServer.upload({})).rejects.toThrow("network dropped");
+      expect(oldServer.events).toEqual(["4/10"]);
+      expect(oldServer.calls).toContain("PUT /resource-uploads/upload_1/parts/1");
+      expect(oldServer.calls.at(-1)).toBe("DELETE /resource-uploads/upload_1");
+
+      const plain = start(drop);
+      await expect(plain.upload()).rejects.toThrow("network dropped");
+      expect(plain.calls.at(-1)).toBe("DELETE /resource-uploads/upload_1");
+
+      const unsaved = start();
+      await expect(unsaved.upload({ onCreated: () => { throw new Error("disk full"); } })).rejects.toThrow("disk full");
+      expect(unsaved.calls.at(-1)).toBe("DELETE /resource-uploads/upload_1");
+    });
+  });
+
   test("uploads small images in one request and preserves file metadata", async () => {
     const calls = [];
     const client = createRTNoteClient({
@@ -612,6 +755,8 @@ const jsonEndpointCases = [
   ["deleteTag", ["a b"], "DELETE", "/api/v1/tags/a%20b", undefined],
   ["listApiTokens", [], "GET", "/api/v1/api-tokens", undefined],
   ["createApiToken", [{ name: "CI", scopes: ["read:memos"], expiresAt: null }], "POST", "/api/v1/api-tokens", { name: "CI", scopes: ["read:memos"], expiresAt: null }],
+  ["createApiToken", [{ name: "CI", scopes: ["read:memos"], notebookIds: ["nb_1"] }], "POST", "/api/v1/api-tokens", { name: "CI", scopes: ["read:memos"], notebookIds: ["nb_1"] }],
+  ["updateApiToken", ["tok_1", { name: "CI2", notebookIds: ["nb_1"] }], "PATCH", "/api/v1/api-tokens/tok_1", { name: "CI2", notebookIds: ["nb_1"] }],
   ["revokeApiToken", ["tok_1"], "DELETE", "/api/v1/api-tokens/tok_1", undefined],
   ["getImportCapabilities", [], "GET", "/api/v1/imports/capabilities", undefined],
   ["importMemos", [{ memos: [] }], "POST", "/api/v1/imports/memos", { memos: [] }],
@@ -709,6 +854,7 @@ describe("RTNote client endpoint contract", () => {
       ["deleteNotebook", [id], `/api/v1/notebooks/${encoded}`],
       ["restoreNotebook", [id], `/api/v1/notebooks/${encoded}/restore`],
       ["revokeApiToken", [id], `/api/v1/api-tokens/${encoded}`],
+      ["updateApiToken", [id, { name: "x" }], `/api/v1/api-tokens/${encoded}`],
       ["updateTemplate", [id, { name: "x" }], `/api/v1/templates/${encoded}`],
       ["useTemplate", [id, "nb"], `/api/v1/templates/${encoded}/use`],
       ["deleteTemplate", [id], `/api/v1/templates/${encoded}`],
@@ -1000,5 +1146,56 @@ describe("RTNote client JSON resource restore", () => {
       ["POST", "/api/v1/restores/json/resources/res_1/uploads"],
       ["DELETE", "/api/v1/resource-uploads/up%201"],
     ]);
+  });
+});
+
+describe("MCP OAuth client endpoints", () => {
+  test("queries client-metadata, authorizes, lists grants, and revokes grants", async () => {
+    const calls = [];
+    const client = createRTNoteClient({
+      baseUrl: "https://notes.example",
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), method: init?.method ?? "GET", body: init?.body });
+        return jsonResponse({});
+      },
+    });
+
+    await client.getMcpOAuthClientMetadata({
+      clientId: "https://claude.ai/oauth/client-metadata.json",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      codeChallenge: "challenge_0123456789012345678901234567890123456789",
+      codeChallengeMethod: "S256",
+      resource: "https://notes.example/mcp",
+      scope: "mcp:read",
+    });
+    await client.submitMcpOAuthAuthorize({
+      clientId: "https://claude.ai/oauth/client-metadata.json",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      state: "st_123",
+      codeChallenge: "challenge_0123456789012345678901234567890123456789",
+      codeChallengeMethod: "S256",
+      decision: "approve",
+      scopes: ["read:memos"],
+      notebookIds: null,
+    });
+    await client.listMcpOAuthGrants();
+    await client.revokeMcpOAuthGrant("oauth/grant 1");
+
+    expect(calls[0].method).toBe("GET");
+    expect(new URL(calls[0].url).pathname).toBe("/api/v1/oauth/client-metadata");
+    expect(new URL(calls[0].url).searchParams.get("code_challenge_method")).toBe("S256");
+    expect(new URL(calls[0].url).searchParams.get("scope")).toBe("mcp:read");
+    expect(calls[1]).toMatchObject({
+      url: "https://notes.example/api/v1/oauth/authorize",
+      method: "POST",
+    });
+    expect(calls[2]).toMatchObject({
+      url: "https://notes.example/api/v1/oauth/grants",
+      method: "GET",
+    });
+    expect(calls[3]).toMatchObject({
+      url: "https://notes.example/api/v1/oauth/grants/oauth%2Fgrant%201",
+      method: "DELETE",
+    });
   });
 });

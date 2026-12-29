@@ -14,3 +14,13 @@ export const PUBLIC_PAGE_HEADERS: Readonly<Record<string, string>> = {
 /** Web routes rendered for anonymous visitors of a share or form link. */
 export const isPublicPagePath = (pathname: string) =>
   pathname.startsWith("/share/") || pathname.startsWith("/form/");
+
+/** The page where a person approves an app must not load inside another site's frame. */
+export const APPROVAL_PAGE_HEADERS: Readonly<Record<string, string>> = {
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
+};
+
+export const isApprovalPagePath = (pathname: string) => pathname.startsWith("/oauth/");

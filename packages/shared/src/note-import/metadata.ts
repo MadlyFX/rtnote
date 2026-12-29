@@ -1,5 +1,6 @@
 import { getMappedNoteProperties, splitMarkdownFrontMatter } from "../front-matter";
-import type { ImportIndex, ImportNote } from "./types";
+import type { ImportFormat, ImportIndex, ImportNote } from "./types";
+import { isMarkdownCollection, markdownExportTitle } from "./markdown-export";
 import { addIssue } from "./sources";
 
 export const importTime = (value: unknown): string | undefined => {
@@ -15,14 +16,15 @@ export const importTime = (value: unknown): string | undefined => {
   if (Number.isNaN(date.getTime())) return;
   return date.toISOString();
 };
-export const readMarkdownMetadata = async (markdown: string, title: string, index: ImportIndex, path: string) => {
+export const readMarkdownMetadata = async (markdown: string, title: string, index: ImportIndex, path: string, format?: ImportFormat) => {
   // The editor's interactive parsing budget is not an import/storage limit.
   const header = splitMarkdownFrontMatter(markdown, { maxSourceLength: Infinity });
-  if (header?.error) await addIssue(index, "invalidProperties", path, "error", header.error);
+  // One unreadable header must not block a folder: the note keeps it verbatim.
+  if (header?.error) await addIssue(index, "invalidProperties", path, isMarkdownCollection(format) ? "warning" : "error", header.error);
   const values = header?.values ?? {};
   const mapped = getMappedNoteProperties(values);
   // Do not let the ordinary single-file import's title fallback hide a limit violation.
-  const rawTitle = typeof values.title === "string" ? values.title.trim() : mapped.title ?? title;
+  const rawTitle = typeof values.title === "string" ? values.title.trim() : mapped.title ?? markdownExportTitle(format, header?.body ?? markdown, title);
   const times: { createdAt?: string; updatedAt?: string } = {};
   for (const [a, b] of [["created", "createdAt"], ["updated", "updatedAt"]] as const) {
     const first = importTime(values[a]);
@@ -34,17 +36,26 @@ export const readMarkdownMetadata = async (markdown: string, title: string, inde
   }
   return { title: rawTitle, tags: mapped.tags ?? [], ...times };
 };
-export const prepareImportNote = async (index: ImportIndex, note: ImportNote) => {
+/** Cut to a length limit without splitting a surrogate pair. */
+export const shortenName = (name: string, limit: number) => name.slice(0, limit).replace(/[\ud800-\udbff]$/, "").trim();
+export const prepareImportNote = async (index: ImportIndex, note: ImportNote, format?: ImportFormat) => {
   const tags = [...new Set(note.tags.map(tag => tag.trim().replace(/^#+/, "")).filter(Boolean))];
   note.tags = tags.slice(0, 24);
   if (tags.length > 24) await addIssue(index, "ignoredTags", note.path, "warning", String(tags.length - 24));
-  if (note.title.length > 160) await addIssue(index, "titleTooLong", note.path);
-  if (!note.createdAt || !note.updatedAt) await addIssue(index, "missingTimes", note.path, "warning");
+  if (note.title.length > 160) {
+    if (isMarkdownCollection(format)) {
+      await addIssue(index, "titleShortened", note.path, "warning", note.title.slice(0, 1000));
+      note.title = shortenName(note.title, 160);
+    } else await addIssue(index, "titleTooLong", note.path);
+  }
+  // These files rarely record times, so the dialog says it once instead of per note.
+  if (!isMarkdownCollection(format) && (!note.createdAt || !note.updatedAt)) await addIssue(index, "missingTimes", note.path, "warning");
   for (const resource of note.resources) {
     const maximum = resource.mimeType.startsWith("image/") ? 100 * 1024 * 1024 : 1024 * 1024 * 1024;
     if (resource.byteSize <= 0 || resource.byteSize > maximum) await addIssue(index, "resourceSize", note.path, "error", resource.filename);
   }
 };
+export const escapeImportText = (text: string) => text.replace(/[\r\n]+/g, " ").replace(/[\\`*_[\]<>!#]/g, "\\$&");
 export const mimeFromName = (name: string) => {
   const extension = name.split(".").at(-1)?.toLowerCase();
   const types: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif", bmp: "image/bmp", pdf: "application/pdf", txt: "text/plain", csv: "text/csv", md: "text/markdown", mp3: "audio/mpeg", mp4: "video/mp4", json: "application/json", zip: "application/zip" };

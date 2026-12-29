@@ -8,6 +8,7 @@
     "./diagram-canvas": "./src/diagram-canvas.ts",
     "./public-demo": "./src/public-demo.ts",
     "./memo-title": "./src/memo-title.ts",
+    "./startup-notebook": "./src/startup-notebook.ts",
     "./rtnote-legacy-values": "./src/rtnote-legacy-values.ts",
     "./branding": "./src/branding.ts",
     "./share-slug": "./src/share-slug.ts",
@@ -36,6 +37,9 @@
     "./default-workspace-seeds": "./src/default-workspace-seeds.ts",
     "./mathematics": "./src/mathematics.ts",
     "./mobile-editor": "./src/mobile-editor.ts",
+    "./mobile-editor-baseline": "./src/mobile-editor-baseline.ts",
+    "./mobile-tap-to-edit": "./src/mobile-tap-to-edit.ts",
+    "./mobile-slash-menu": "./src/mobile-slash-menu.ts",
     "./mobile-format-panel": "./src/mobile-format-panel.ts",
     "./mobile-ui": "./src/mobile-ui.ts",
     "./note-image-card": "./src/note-image-card.ts",
@@ -55,11 +59,15 @@
     "./backup-archive": "./src/backup-archive.ts",
     "./backup-markdown": "./src/backup-markdown.ts",
     "./note-import": "./src/note-import/index.ts",
-    "./note-import/types": "./src/note-import/types.ts"
+    "./note-import/types": "./src/note-import/types.ts",
+    "./note-import/origins": "./src/note-import/origins.ts",
+    "./md5": "./src/md5.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {
     "@dagrejs/dagre": "3.1.1",
+    "@joplin/turndown-plugin-gfm": "1.0.68",
+    "@mixmark-io/domino": "2.2.0",
     "@tiptap/core": "3.31.4",
     "@tiptap/extension-details": "3.31.4",
     "@tiptap/extension-image": "3.31.4",
@@ -72,6 +80,7 @@
     "@tiptap/pm": "3.31.4",
     "@tiptap/starter-kit": "3.31.4",
     "@zip.js/zip.js": "2.24.0",
+    "htmlparser2": "10.1.0",
     "it-tar": "6.0.6",
     "js-base64": "3.9.3",
     "katex": "0.18.2",
@@ -83,6 +92,7 @@
     "micromark-util-normalize-identifier": "2.0.1",
     "sax": "1.6.0",
     "spark-md5": "3.0.2",
+    "turndown": "^7.2.4",
     "yaml": "2.8.3",
     "zod": "4.6.6"
   }

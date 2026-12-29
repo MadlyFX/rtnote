@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ export type NotebookNameDialogState =
 
 export const AppConfirmDialog = ({
   cancelLabel,
+  children,
   confirmLabel,
   description,
   error,
@@ -26,6 +27,8 @@ export const AppConfirmDialog = ({
   onConfirm,
 }: {
   cancelLabel?: string;
+  /** Details between the description and the buttons. */
+  children?: ReactNode;
   confirmLabel: string;
   description: string;
   error?: string | null;
@@ -64,6 +67,7 @@ export const AppConfirmDialog = ({
             {error ? <p className="mt-2 text-xs leading-5 text-rose-600" role="alert">{error}</p> : null}
           </div>
         </DialogHeader>
+        {children}
         <DialogFooter className="flex flex-col-reverse gap-2 px-5 py-4 sm:flex-row sm:justify-end border-t border-slate-50 bg-slate-50/50">
           {!hideCancel && (
             <Button className="justify-center" variant="outline" onClick={onCancel} disabled={isWorking}>

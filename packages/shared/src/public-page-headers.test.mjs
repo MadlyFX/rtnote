@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { isPublicPagePath, PUBLIC_PAGE_HEADERS } from "./public-page-headers.ts";
+import { APPROVAL_PAGE_HEADERS, isApprovalPagePath, isPublicPagePath, PUBLIC_PAGE_HEADERS } from "./public-page-headers.ts";
 
 const readHeaderRules = (path) => {
   const rules = new Map();
@@ -38,5 +38,14 @@ describe("public page headers", () => {
   test("the Docker static server applies the policy to public app routes", () => {
     const server = readFileSync(new URL("../../../scripts/self-hosted-server.mjs", import.meta.url), "utf8");
     expect(server).toContain("...(isPublicPagePath(url.pathname) ? PUBLIC_PAGE_HEADERS : {})");
+  });
+
+  test("the page that approves apps cannot be framed or cached on either server", () => {
+    const rules = readHeaderRules(new URL("../../../apps/web/public/_headers", import.meta.url));
+    expect(Object.fromEntries(rules.get("/oauth/*") ?? [])).toEqual(APPROVAL_PAGE_HEADERS);
+    expect(isApprovalPagePath("/oauth/authorize")).toBe(true);
+    expect(isApprovalPagePath("/settings")).toBe(false);
+    const server = readFileSync(new URL("../../../scripts/self-hosted-server.mjs", import.meta.url), "utf8");
+    expect(server).toContain("...(isApprovalPagePath(url.pathname) ? APPROVAL_PAGE_HEADERS : {})");
   });
 });

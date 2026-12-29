@@ -16,9 +16,11 @@ import {
   type TiptapDoc,
 } from "@rtnote/shared";
 import { api, ApiRequestError } from "@/lib/api";
+import { emitStagedUploadProgress, type StagedUploadProgress } from "@/lib/staged-upload-progress";
 import { isDesktopResourceRuntime, mapMarkdownResourceUrls, mapTiptapResourceUrls, toApiResourceUrl } from "@/lib/desktop-resources";
 import { readEmergencyDraft } from "@/lib/emergency-draft";
 import { notebookDeleteIdsFromPayload } from "@/lib/notebook-delete";
+import { notebookUpdateFromPayload } from "@/lib/notebook-update";
 import { notifyMemoIdRemapped, notifyMemoSyncAcknowledged, notifyNotebookIdRemapped, notifySyncQueueChanged } from "@/lib/sync-events";
 
 const isTiptapDocPayload = (value: unknown): value is TiptapDoc =>
@@ -162,12 +164,41 @@ const syncStagedResources = async (memoIdMappings: Map<string, string>) => {
     // rtnote-staged:// URL. Keep it durable until an outbox payload proves
     // that the note content containing the placeholder has been saved.
     if (!isStagedResourceReferenced(pendingPayloads, item.id)) continue;
+    let session = item.uploadSession ?? null;
+    const saveSession = async (next: typeof session) => {
+      session = next;
+      await bridge.recordStagedResourceUploadSession?.(item.id, next);
+    };
+    const report = (phase: StagedUploadProgress["phase"], uploadedBytes: number) => emitStagedUploadProgress({
+      stagedId: item.id, filename: item.name, uploadedBytes, totalBytes: item.size, phase,
+    });
+    let uploadedBytes = session?.uploadedBytes ?? 0;
+    report("uploading", uploadedBytes);
     try {
       const memoId = memoIdMappings.get(item.memoId) ?? item.memoId;
       const uploaded = await api.uploadMemoResourceParts(memoId, {
         filename: item.name,
         mimeType: item.type,
         byteSize: item.size,
+        // An older desktop app cannot remember the session, so nothing could continue it.
+        ...(bridge.recordStagedResourceUploadSession ? {
+          resume: {
+            session,
+            onCreated: ({ uploadId, resourceId }) => {
+              uploadedBytes = 0;
+              return saveSession({ uploadId, resourceId, uploadedBytes, byteSize: item.size });
+            },
+            onDiscarded: () => {
+              uploadedBytes = 0;
+              return saveSession(null);
+            },
+          },
+        } : {}),
+        onPartUploaded: (bytes) => {
+          uploadedBytes = bytes;
+          report("uploading", bytes);
+        },
+        onCompleting: () => report("completing", item.size),
         readPart: async (start, end) => new Blob([
           await window.rtnoteDesktop!.readStagedResourcePart(item.id, start, end - start),
         ], { type: item.type }),
@@ -175,12 +206,16 @@ const syncStagedResources = async (memoIdMappings: Map<string, string>) => {
       await window.rtnoteDesktop!.sidecarRequest("resource.cache", { resource: uploaded.resource });
       if (!bridge.recordStagedResourceAlias) throw new Error("Staged resource alias bridge is unavailable");
       await bridge.recordStagedResourceAlias(item.id, uploaded.resource.url);
+      report("confirmed", item.size);
       const rewrite = { memoId, placeholder: `rtnote-staged://${item.id}`, url: uploaded.resource.url };
       rewrites.push(rewrite);
       cleanupRewrites.push(rewrite);
       stagedIds.push(item.id);
       synced += 1;
     } catch {
+      // The server knows which parts arrived; the saved count is only shown to the user.
+      if (session) await saveSession({ ...session, uploadedBytes }).catch(() => undefined);
+      report("error", uploadedBytes);
       failed += 1;
     }
   }
@@ -521,18 +556,7 @@ const syncOutboxItem = async (item: DesktopOutboxItem, stagedRewrites: StagedRes
   }
 
   if (item.kind === "notebook.update") {
-    const data = await api.updateNotebook(String(payload.notebookId ?? item.entityId), {
-      name: typeof payload.name === "string" ? payload.name : undefined,
-      parentId: Object.prototype.hasOwnProperty.call(payload, "parentId") ? (typeof payload.parentId === "string" ? payload.parentId : null) : undefined,
-      sortOrder: typeof payload.sortOrder === "number" ? payload.sortOrder : undefined,
-      icon: payload.icon === null || typeof payload.icon === "string" ? payload.icon : undefined,
-      color: payload.color === null || typeof payload.color === "string" ? payload.color : undefined,
-      textColor: payload.textColor === null || typeof payload.textColor === "string" ? payload.textColor : undefined,
-      iconInverted: typeof payload.iconInverted === "boolean" ? payload.iconInverted : undefined,
-      rowInverted: typeof payload.rowInverted === "boolean" ? payload.rowInverted : undefined,
-      isBold: typeof payload.isBold === "boolean" ? payload.isBold : undefined,
-      colorTarget: payload.colorTarget === "icon" || payload.colorTarget === "name" || payload.colorTarget === "both" ? payload.colorTarget : undefined,
-    });
+    const data = await api.updateNotebook(String(payload.notebookId ?? item.entityId), notebookUpdateFromPayload(payload));
     await acknowledge(item, undefined, data.notebook);
     return null;
   }

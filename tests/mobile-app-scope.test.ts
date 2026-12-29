@@ -114,7 +114,8 @@ describe("mobile app scope", () => {
     expect(openRichEditorSource).toContain("setRichEditingSession");
     expect(workspaceSource).not.toContain("return <RichEditorModal");
     expect(memoDetailSource).toContain("useMobileRichEditor");
-    expect(localTiptapEditorSource).toContain("editor.setEditable(!isViewer)");
+    // The second argument keeps entering edit mode from reporting a change.
+    expect(localTiptapEditorSource).toContain("editor.setEditable(!isViewer, false)");
     expect(memoDetailSource).toContain("{visible ? (");
     expect(memoDetailSource).toContain(") : null}");
     expect(memoDetailSource).toContain('accessibilityLabel="Back" accessibilityRole="button" disabled={editor.uploading}');

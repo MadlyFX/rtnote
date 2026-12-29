@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { Notebook, TokenNotebookAccessLevel } from "@rtnote/shared";
 import { getConfiguredDesktopApiBaseUrl } from "@/lib/api";
 export { copyTextToClipboard } from "@/lib/clipboard";
 
@@ -16,7 +17,7 @@ export const ALL_TOKEN_SCOPES = [
 // Scopes of removed features. Tokens that hold them are summarized without them.
 const RETIRED_TOKEN_SCOPES = new Set(["ai:generate"]);
 
-export type TokenAccessLevel = "full" | "read-only";
+export type TokenAccessLevel = "full" | "read-only" | "custom";
 export type StoredTokenAccessLevel = TokenAccessLevel | "legacy-custom";
 export const DEFAULT_TOKEN_ACCESS_LEVEL: TokenAccessLevel = "full";
 
@@ -53,15 +54,21 @@ const sameScopes = (left: string[], right: string[]) => {
 export const getTokenScopesForAccessLevel = (
   accessLevel: TokenAccessLevel,
   availableScopes: string[] = ALL_TOKEN_SCOPES,
-) => accessLevel === "full"
-  ? [...availableScopes]
-  : availableScopes.filter((scope) => scope.startsWith("read:"));
+) => accessLevel === "read-only"
+  ? availableScopes.filter((scope) => scope.startsWith("read:"))
+  : [...availableScopes];
 
 export const getStoredTokenAccessLevel = (
   scopes: string[],
   availableScopes: string[] = ALL_TOKEN_SCOPES,
+  notebookIds?: string[] | null,
 ): StoredTokenAccessLevel => {
   const current = scopes.filter((scope) => !RETIRED_TOKEN_SCOPES.has(scope));
+  // An empty list still limits the token (to nothing), so it counts too.
+  if (notebookIds != null) {
+    return "custom";
+  }
+
   if (sameScopes(current, getTokenScopesForAccessLevel("full", availableScopes))) {
     return "full";
   }
@@ -72,6 +79,71 @@ export const getStoredTokenAccessLevel = (
 
   return "legacy-custom";
 };
+
+/** What the notebook picker edits: the chosen notebooks and one level for all of them. */
+export type NotebookGrantDraft = {
+  notebookIds: string[];
+  level: TokenNotebookAccessLevel;
+};
+
+export const createNotebookGrantDraft = (
+  notebookIds?: string[] | null,
+  level?: TokenNotebookAccessLevel,
+): NotebookGrantDraft => ({ notebookIds: [...(notebookIds ?? [])], level: level ?? "read" });
+
+/**
+ * The limit fields an edit really changes. An edit that only renames the token
+ * must send neither, or it could restore access another window just removed.
+ * Ids of deleted notebooks are dropped, because the server rejects them.
+ */
+export const notebookGrantChanges = (
+  storedIds: string[] | null | undefined,
+  storedLevel: TokenNotebookAccessLevel | undefined,
+  draft: NotebookGrantDraft,
+  liveNotebookIds: ReadonlySet<string>,
+): { notebookIds?: string[]; notebookAccessLevel?: TokenNotebookAccessLevel } => {
+  const stored = new Set(storedIds ?? []);
+  const idsChanged = storedIds == null
+    || stored.size !== draft.notebookIds.length
+    || draft.notebookIds.some((id) => !stored.has(id));
+  return {
+    ...(idsChanged ? { notebookIds: draft.notebookIds.filter((id) => liveNotebookIds.has(id)) } : {}),
+    ...(storedIds == null || draft.level !== (storedLevel ?? "read") ? { notebookAccessLevel: draft.level } : {}),
+  };
+};
+
+/** Flattened notebook tree rows (parent before children) for the grant picker. */
+export type NotebookTreeRow = {
+  notebook: Notebook;
+  depth: number;
+};
+
+export const buildNotebookTreeRows = (notebooks: Notebook[]): NotebookTreeRow[] => {
+  const byId = new Map(notebooks.map((notebook) => [notebook.id, notebook]));
+  const childrenByParent = new Map<string | null, Notebook[]>();
+  for (const notebook of notebooks) {
+    const parentId = notebook.parentId && byId.has(notebook.parentId) ? notebook.parentId : null;
+    const siblings = childrenByParent.get(parentId) ?? [];
+    siblings.push(notebook);
+    childrenByParent.set(parentId, siblings);
+  }
+
+  const rows: NotebookTreeRow[] = [];
+  const visit = (parentId: string | null, depth: number) => {
+    for (const notebook of childrenByParent.get(parentId) ?? []) {
+      rows.push({ notebook, depth });
+      visit(notebook.id, depth + 1);
+    }
+  };
+  visit(null, 0);
+  return rows;
+};
+
+/** Names of the live notebooks a token is limited to. */
+export const getTokenNotebookNames = (
+  notebookIds: string[] | null | undefined,
+  notebooksById: ReadonlyMap<string, Notebook>,
+): string[] => (notebookIds ?? []).flatMap((id) => notebooksById.get(id)?.name ?? []);
 
 export const getTokenScopeLabel = (scope: string, t: TFunction) => t(`mcp.scopes.${scope}`, { defaultValue: scope });
 

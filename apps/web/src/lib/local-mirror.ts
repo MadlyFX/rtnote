@@ -1,3 +1,4 @@
+import { createMemoTitleComparator } from "@rtnote/shared/memo-title";
 import { removeLegacyAiData } from "./legacy-ai-cleanup";
 import {
   DEFAULT_MEMO_TITLE,
@@ -13,14 +14,18 @@ import {
   getPosterSummary,
   getTableSummary,
   getNotebookDescendantIds,
+  excludedNotebookIds,
+  resolveMemoListScope,
   resolveMemoContentDoc,
   resolveMemoContentWrite,
   resolveMergedMemoTitle,
   type MemoDetail,
+  type MemoListScope,
   type MemoRevision,
   type MemoSummary,
   type MemoTemplate,
   type Notebook,
+  type NotebookUpdateInput,
   type ResourceListItem,
   type TagSummary,
   type TiptapDoc,
@@ -36,6 +41,7 @@ import { parseTagsText } from "@/lib/utils";
 import { createClientUuid } from "@/lib/client-id";
 
 export type LocalMemoListParams = {
+  scope?: MemoListScope;
   notebookId?: string | null;
   includeTotal?: boolean;
   /** Remote continuation token; local mirrors use offset instead. */
@@ -100,21 +106,23 @@ const toSummary = (memo: MemoDetail): MemoSummary => ({
 });
 
 const replaceScope = async (scope: string, notebooks: Notebook[], memos: MemoDetail[]) => {
-  await localDb.transaction("rw", [localDb.notebooks, localDb.memos, localDb.revisions, localDb.resources], async () => {
+  await localDb.transaction("rw", [localDb.notebooks, localDb.memos, localDb.revisions, localDb.resources, localDb.syncQueue], async () => {
     const pendingLocalResources = (await localDb.resources.where("scope").equals(scope).toArray())
       .filter((resource) => resource.id.startsWith("local_resource_"));
-    await localDb.notebooks.where("scope").equals(scope).delete();
+    const guards = await readNotebookSyncGuards(scope);
+    await reconcileLocalNotebooks(scope, notebooks, guards.pendingDeleteIds, guards.pendingCreateIds, guards.pendingUpdateIds);
     await localDb.memos.where("scope").equals(scope).delete();
     await localDb.revisions.where("scope").equals(scope).delete();
     await localDb.resources.where("scope").equals(scope).delete();
-    await localDb.notebooks.bulkPut(notebooks.map((notebook) => ({ ...notebook, scope })));
     await localDb.memos.bulkPut(memos.map((memo) => ({ ...memo, scope })));
     await localDb.resources.bulkPut(pendingLocalResources);
   });
 };
 
 const applyChanges = async (scope: string, changes: SyncChangesResponse["changes"]) => {
-  await localDb.transaction("rw", [localDb.notebooks, localDb.memos], async () => {
+  await localDb.transaction("rw", [localDb.notebooks, localDb.memos, localDb.syncQueue], async () => {
+    const guards = changes.some((change) => change.entityType === "notebook")
+      ? await readNotebookSyncGuards(scope) : undefined;
     for (const change of changes) {
       if (change.entityType === "memo") {
         if (change.operation === "delete" || !change.memo) {
@@ -127,7 +135,7 @@ const applyChanges = async (scope: string, changes: SyncChangesResponse["changes
 
       if (change.operation === "delete" || !change.notebook) {
         await localDb.notebooks.delete([scope, change.entityId]);
-      } else {
+      } else if (!guards?.pendingUpdateIds.has(change.entityId) && !guards?.pendingDeleteIds.has(change.entityId)) {
         await localDb.notebooks.put({ ...change.notebook, scope });
       }
     }
@@ -251,6 +259,10 @@ export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: No
 };
 
 export const listLocalMemos = async (scope: string, params: LocalMemoListParams): Promise<LocalMemoListResponse> => {
+  const listScope = resolveMemoListScope(params);
+  const excluded = new Set(listScope
+    ? excludedNotebookIds(listScope, await localDb.notebooks.where("scope").equals(scope).toArray())
+    : []);
   let memos = await localDb.memos.where("scope").equals(scope).toArray();
   const notebookIds = params.notebookIds ?? (params.notebookId ? [params.notebookId] : null);
   const q = params.q?.trim().toLocaleLowerCase();
@@ -258,6 +270,7 @@ export const listLocalMemos = async (scope: string, params: LocalMemoListParams)
 
   memos = memos.filter((memo) => {
     if (memo.isDeleted !== Boolean(params.trash)) return false;
+    if (excluded.has(memo.notebookId)) return false;
     if (notebookIds?.length && !notebookIds.includes(memo.notebookId)) return false;
     if (tag && !memo.tags.some((memoTag) => memoTag.toLocaleLowerCase() === tag)) return false;
     if (params.filter === "tagged" && memo.tags.length === 0) return false;
@@ -267,13 +280,12 @@ export const listLocalMemos = async (scope: string, params: LocalMemoListParams)
     return true;
   });
 
+  const compareTitles = createMemoTitleComparator(params.sort === "title-desc" ? "title-desc" : "title-asc");
   memos.sort((left, right) => {
     if (params.trash) return (right.deletedAt ?? "").localeCompare(left.deletedAt ?? "") || right.id.localeCompare(left.id);
     if (params.sort === "created-desc") return right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id);
     if (params.sort === "title-asc" || params.sort === "title-desc") {
-      const titleCompare = (left.title || left.excerpt).localeCompare(right.title || right.excerpt, "zh-CN");
-      if (titleCompare !== 0) return params.sort === "title-desc" ? -titleCompare : titleCompare;
-      return right.updatedAt.localeCompare(left.updatedAt);
+      return compareTitles(left, right);
     }
     return Number(right.isPinned) - Number(left.isPinned) || right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id);
   });
@@ -559,10 +571,11 @@ export const getLocalNotebook = async (scope: string, notebookId: string) => {
   return result;
 };
 
-export const updateLocalNotebook = async (scope: string, notebookId: string, input: Partial<Pick<Notebook, "name" | "parentId" | "sortOrder" | "icon" | "color" | "textColor" | "colorTarget" | "isBold" | "iconInverted" | "rowInverted">>) => {
+export const updateLocalNotebook = async (scope: string, notebookId: string, input: NotebookUpdateInput) => {
   const notebook = await getLocalNotebook(scope, notebookId);
   if (!notebook) return null;
-  const updated = { ...notebook, ...input, updatedAt: new Date().toISOString() };
+  const updated = { ...notebook, ...input };
+  if (Object.keys(input).some((key) => key !== "hiddenFromAllNotes")) updated.updatedAt = new Date().toISOString();
   await putLocalNotebook(scope, updated);
   return updated;
 };
@@ -596,7 +609,9 @@ export const readNotebookSyncGuards = async (scope: string) => {
     .filter((item) => item.scope === scope);
   const pendingDeleteIds = new Set<string>();
   const pendingCreateIds = new Set<string>();
+  const pendingUpdateIds = new Set<string>();
   for (const item of items) {
+    if (item.kind === "notebook.update") pendingUpdateIds.add(item.memoId);
     if (item.kind === "notebook.create") {
       pendingCreateIds.add(item.memoId);
       const temporaryId = (item.payload as { temporaryId?: unknown }).temporaryId;
@@ -612,7 +627,7 @@ export const readNotebookSyncGuards = async (scope: string) => {
     }
     if (item.memoId) pendingDeleteIds.add(item.memoId);
   }
-  return { pendingDeleteIds, pendingCreateIds };
+  return { pendingDeleteIds, pendingCreateIds, pendingUpdateIds };
 };
 
 export const reconcileLocalNotebooks = async (
@@ -620,6 +635,7 @@ export const reconcileLocalNotebooks = async (
   remoteNotebooks: Notebook[],
   pendingDeleteIds: ReadonlySet<string>,
   pendingCreateIds: ReadonlySet<string>,
+  pendingUpdateIds: ReadonlySet<string> = new Set(),
 ) => {
   const blocked = notebooksBlockedByPendingDeletes(remoteNotebooks, pendingDeleteIds);
   const remoteIds = new Set(remoteNotebooks.map((notebook) => notebook.id));
@@ -634,7 +650,10 @@ export const reconcileLocalNotebooks = async (
     for (const notebook of local) {
       if (!keep(notebook)) await localDb.notebooks.delete([scope, notebook.id]);
     }
+    const localIds = new Set(local.map((notebook) => notebook.id));
     for (const notebook of remoteNotebooks) {
+      // The server does not have this device's queued change yet.
+      if (pendingUpdateIds.has(notebook.id) && localIds.has(notebook.id)) continue;
       if (keep(notebook)) await localDb.notebooks.put({ ...notebook, scope });
     }
   });
