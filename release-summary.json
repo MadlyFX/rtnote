@@ -1,10 +1,13 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "changes": {
     "en-US": [
-      "RTNote 1.0: the first release of RTNote, with a warm paper default theme and a new paper-sheet app icon.",
-      "Mermaid diagrams can be inserted from the slash menu and deleted from the editor.",
-      "Desktop builds for Windows, macOS and Linux, a web clipper for Chrome, Edge and Firefox, and a Docker image are published with each release."
+      "Desktop works better offline: create and delete notebooks, save open notes and sign out while the server is unreachable.",
+      "Attachments are safer: slow edits from other programs are kept, and incomplete downloads are never kept. Exporting a PDF from the note menus works again.",
+      "Notes with large or many tables stay responsive, and the PDF viewer shows scanned fax and JBIG2 pages.",
+      "Open browser tabs recover on their own after the server is updated.",
+      "API and MCP tokens are now encrypted in the database. Existing tokens keep working.",
+      "New servers show the default notebooks and templates in the right language, and self-hosted servers support seeking in videos."
     ]
   }
 }
